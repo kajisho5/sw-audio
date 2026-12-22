@@ -1075,6 +1075,13 @@ clap-validator の process-audio-denormals が、処理の軽い製品（DY04・
 - Auto gain：原音と処理後の 3 秒ラウドネスを比べて補正。追従 2 秒、±18 dB まで、−60 LUFS 以下の無音では補正を保持。既定は Off。
 - Δ：「Auto gain 補正後の処理音 − 原音」に Output をかけて出す。製品の遅延に合わせて揃えるので、遅延だけの処理ならちょうど 0 になる。
 
+## ライセンスと配布（準備中）
+
+- **設計書**：`docs/design/license_update_central.md`（画面は承認待ち）。サーバー：`server/license/README.md`。
+- **いまのビルドはライセンスを調べない。** 調べるのは、CMake の `-DSW_LICENSE_ENFORCE=ON` と本番の公開鍵（`core/src/license_state.cpp`）がそろったときだけ。どちらもまだない。
+- **ライセンスがないとき**：30 秒後から 60 秒ごとに 3 秒の無音（前後 10 ms のフェード。無音の外は 1 ビットも変えない）。共通のアダプターに入れたので全製品に効く。試すときは環境変数 `SW_LICENSE_TEST_DEMO=1`（無音を入れる向きにしか働かない）。
+- **出どころ**：ライセンスのコア・サーバー・試験は `in07-engine` ブランチから必要なファイルだけを写した。更新情報（`sw/update_info.hpp`）と、サーバーの `/api/latest`・`/api/download`・`/download/` は新しく作った。
+
 ## 検証結果（v0.16.0、2026-10-09、132本）
 
 | 項目 | Linux x86_64（このクラウド環境） | Windows x64・macOS（GitHub Actions） |
