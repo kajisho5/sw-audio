@@ -3,12 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keyHash, licenseKeyFor, normalizeKey, toB64, toHex, verifyStripeSignature } from '../src/core.js';
-import { MemoryStore } from '../src/store.js';
+import { D1Store, MemoryStore } from '../src/store.js';
 import { handle } from '../src/worker.js';
+import * as client from '../examples/client.mjs';
 
 const enc = new TextEncoder();
 const NOW = 1_790_000_000;
@@ -49,8 +50,8 @@ async function webhook(s, body, headerOverride) {
   const h = headerOverride ?? (await signed(s.env, body));
   return handle(post('/stripe/webhook', body, { 'stripe-signature': h }), s.env, s.deps);
 }
-async function activate(s, key, machine) {
-  const r = await handle(post('/api/activate', JSON.stringify({ key, machine })), s.env, s.deps);
+async function activate(s, key, machine, product) {
+  const r = await handle(post('/api/activate', JSON.stringify({ key, machine, product })), s.env, s.deps);
   return { status: r.status, body: await r.json() };
 }
 
@@ -329,4 +330,83 @@ test('a broken-off download goes on where it stopped (one byte range)', async ()
     assert.equal(r.headers.get('content-range'), 'bytes */10');
   }
   for (const range of ['bytes=0-1,3-4', 'lines=1-2', 'bytes=5-2']) assert.equal((await s.get(u, { Range: range })).status, 200, range);
+});
+
+// ---- the server shared with other apps (INTEGRATION.md)
+test('an app that names its product: a key for something else is refused and takes no place', async () => {
+  const s = await setup(['studio']);
+  await webhook(s, checkoutEvent('evt_1', 'cs_test_shared0001'));
+  const key = await licenseKeyFor(s.env.LICENSE_KEY_SECRET, 'cs_test_shared0001');
+  const r = await activate(s, key, MACHINE('a'), 'model600');
+  assert.equal(r.status, 403);
+  assert.equal(r.body.code, 'product');
+  assert.deepEqual(await s.store.activations(s.store.licenses[0].id), []);
+  assert.equal((await activate(s, key, MACHINE('a'), 'Not A Product')).status, 400);
+  assert.equal((await activate(s, key, MACHINE('a'), 'studio')).status, 200);
+  assert.equal((await activate(s, key, MACHINE('b'))).status, 200);   // the SW AUDIO plug-ins do not name one
+});
+
+// D1 over a real SQLite with the delay of a network: every statement is atomic, the time between two is not
+const sqlite = await import('node:sqlite').catch(() => null);   // Node 22.5+
+async function slowD1() {
+  const { DatabaseSync } = sqlite;
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
+  const wait = () => new Promise((r) => setTimeout(r, 5));
+  const bound = (st, args) => ({
+    bind: (...a) => bound(st, a),
+    run: async () => { await wait(); return { meta: { changes: Number(st.run(...args).changes) } }; },
+    first: async () => { await wait(); return st.get(...args) ?? null; },
+    all: async () => { await wait(); return { results: st.all(...args) }; },
+  });
+  return { prepare: (q) => bound(db.prepare(q), []) };
+}
+test('computers activated at the same moment never take more places than the licence has', { skip: !sqlite && 'needs node:sqlite (Node 22.5+)' }, async () => {
+  const s = await setup(['model600']);
+  s.store = s.deps.store = new D1Store(await slowD1());
+  await webhook(s, checkoutEvent('evt_1', 'cs_test_race000001'));
+  const key = await licenseKeyFor(s.env.LICENSE_KEY_SECRET, 'cs_test_race000001');
+  const all = await Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map((c) => activate(s, key, MACHINE(c), 'model600')));
+  assert.deepEqual(all.map((r) => r.status).sort(), [200, 200, 200, 409, 409, 409]);
+  const l = await s.store.licenseBySession('cs_test_race000001');
+  const active = await s.store.activations(l.id);
+  assert.equal(active.length, 3);
+  assert.equal((await activate(s, key, active[0], 'model600')).status, 200);   // full, but this computer has its place
+});
+
+test('the example client for other apps: activates, accepts its own licence and refuses every other', async () => {
+  const s = await setup(['model600']);
+  await webhook(s, checkoutEvent('evt_1', 'cs_test_client0001'));
+  const key = await licenseKeyFor(s.env.LICENSE_KEY_SECRET, 'cs_test_client0001');
+  const send = (r) => handle(r, s.env, s.deps);
+  const app = { product: 'model600', major: 1, machine: MACHINE('a'), publicKeys: { 1: toHex(s.publicRaw) } };
+  const { license } = await client.activate('https://licence.example', { key, ...app }, send);
+  const status = async (text, over = {}) => (await client.checkLicense(text, { ...app, ...over })).status;
+  assert.equal(await status(license), 'valid');
+  assert.equal(await status(license.replace(/\n/g, '\r\n')), 'valid');   // a file that went through Windows line ends
+  assert.equal(await status(license.replace('product=model600', 'product=model601')), 'bad_signature');
+  assert.equal(await status(license.replace('major=1', 'major=9')), 'bad_signature');
+  assert.equal(await status(`${license}x=1\n`), 'not_a_license');
+  assert.equal(await status(license, { product: 'other-app' }), 'wrong_product');
+  assert.equal(await status(license, { major: 2 }), 'newer_major');
+  assert.equal(await status(license, { machine: MACHINE('b') }), 'wrong_machine');
+  assert.equal(await status(license, { publicKeys: {} }), 'unknown_key');
+  for (const bad of ['', 'SW-LICENSE 1\n', 'x'.repeat(9000), undefined]) assert.equal(await status(bad), 'not_a_license');
+  assert.deepEqual(await client.activate('https://licence.example', { key, ...app, product: 'other-app' }, send), { code: 'product' });
+  assert.deepEqual(await client.activate('https://licence.example', { key, ...app }, async () => { throw new Error('no network'); }), { code: 'offline' });
+});
+
+test('the sample licence printed in INTEGRATION.md checks out (other languages are tried against it)', async () => {
+  const doc = readFileSync(new URL('../INTEGRATION.md', import.meta.url), 'utf8');
+  const text = /```text\n(SW-LICENSE 1\n[^`]*)```/.exec(doc)[1];
+  const hex = /公開鍵（番号 1）：`([0-9a-f]{64})`/.exec(doc)[1];
+  const app = { product: 'sample-app', major: 1, machine: MACHINE('a'), publicKeys: { 1: hex } };
+  assert.equal((await client.checkLicense(text, app)).status, 'valid');
+  if (process.env.SW_LICENSE_TOOL) {
+    const dir = mkdtempSync(join(tmpdir(), 'swd-'));
+    try {
+      writeFileSync(join(dir, 'a'), text);
+      assert.equal(execFileSync(process.env.SW_LICENSE_TOOL, ['verify', hex, '1', join(dir, 'a'), 'sample-app', '1', MACHINE('a')]).toString().trim(), 'licensed');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
 });
