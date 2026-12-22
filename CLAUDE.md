@@ -78,7 +78,10 @@ tools/x11_tsan.sh                         # Linux の窓：Xvfb の X11 ホス�
 #   手で：xvfb-run -a -s "-screen 0 1600x1000x24" build-cmake/sw-x11-host "build-cmake/plugins/SW EQ01 Passive.clap" --chip 788 20 --knob 195 242   （座標はデザインの左上から。DY08 は --chip 831 536 --knob 47 436）
 # ASan / UBSan（先に python3 tools/embed_ui.py build/gui_assets.hpp）
 g++ -std=c++17 -O1 -g -fsanitize=address,undefined -Icore/include -Iproducts -Iplugin/clap -Ibuild -Itests \
-    $(ls tests/test_*.cpp | grep -v test_main) $(ls products/*/*.cpp) tests/test_main.cpp -o /tmp/tests_asan && /tmp/tests_asan
+    $(ls tests/test_*.cpp | grep -v test_main) $(ls products/*/*.cpp) core/src/*.cpp core/third_party/monocypher/*.c tests/test_main.cpp -o /tmp/tests_asan && /tmp/tests_asan
+(cd server/license && SW_LICENSE_TOOL=../../build-cmake/sw-license-tool node --test test/*.test.js)   # ライセンスサーバー（発行したものをプラグイン側の C++ でも検証）
+python3 -m unittest discover -s tests -p 'test_release_manifest.py'
+g++ -std=c++17 -O2 -Ibuild-cmake/_deps/clap-src/include tools/clap_fx_demo_check.cpp -ldl -o build/fx_demo && build/fx_demo "build-cmake/plugins/SW UT01 Gain.clap"   # 体験中の無音（実物の .clap）
 ```
 
 - 初回の CMake は CLAP SDK・clap-wrapper・VST3 SDK・doctest を GitHub から取る（クラウド環境なら github.com への通信を許可）。

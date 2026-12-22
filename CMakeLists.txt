@@ -32,6 +32,22 @@ FetchContent_Declare(doctest URL https://raw.githubusercontent.com/doctest/docte
 add_library(sw-core INTERFACE)
 target_include_directories(sw-core INTERFACE core/include)
 
+# licence files and update information (core/src): Ed25519 checks with the vendored Monocypher 4.0.3 (core/third_party/monocypher, BSD-2 / CC0)
+add_library(sw-license STATIC core/src/license.cpp core/src/license_state.cpp core/src/update_info.cpp core/third_party/monocypher/monocypher.c core/third_party/monocypher/monocypher-ed25519.c)
+target_include_directories(sw-license PUBLIC core/include)
+# release builds only: check licences (also needs a production public key in core/src/license_state.cpp); off = development build, never in demo
+option(SW_LICENSE_ENFORCE "Check licences (release builds)" OFF)
+if (SW_LICENSE_ENFORCE)
+    target_compile_definitions(sw-license PRIVATE SW_LICENSE_ENFORCE=1)
+endif()
+target_link_libraries(sw-core INTERFACE sw-license)   # every product (and so every plug-in) gets the licence check and the demo gate
+if (APPLE)
+    target_link_libraries(sw-license PRIVATE "-framework IOKit" "-framework CoreFoundation")   # the machine id (IOPlatformUUID)
+endif()
+# the signing tool (the owner's computer or the licence server; never run in CI with a real key)
+add_executable(sw-license-tool tools/sw_license.cpp)
+target_link_libraries(sw-license-tool PRIVATE sw-license)
+
 # one static DSP library per product: products/<code>/<code>.cpp
 set(SW_PRODUCTS rv07 rv06 rv05 rv04 rv03 rv02 rv01 gt05 gt04 gt02 gt01 lo03 lo02 lo01 sa08 sa01 sa02 sa03 sa04 sa05 sa06 sa07 ms01 ms03 ms05 ms06 cs01 cs02 cs03 cs04 eq01 eq02 eq03 eq04 eq05 eq06 eq07 eq08 eq09 dy01 dy02 dy03 dy04 dy05 dy06 dy07 dy08 dy09 dy10 dy11 dy12 ms02 ms04 ms07 lv04 lv16 lv17 rv08 dl01 dl02 dl03 dl04 dl05 md01 md02 md03 md04 md05 md06 md07 st01 st02 st06 st04 st03 st05 vo01 vo02 vo03 vo04 vo05 vo06 vo07 vo08 rs01 rs03 rs04 rs05 rs06 rs07 cr01 cr02 cr03 cr04 cr05 cr06 mt01 mt02 mt03 mt04 mt05 ut01 ut02 ut03 lv01 lv02 lv03 lv05 lv06 lv07 lv08 lv09 lv10 lv11 lv12 lv13 lv14 lv15 lv18 lv19 lv20 lv21 lv22 lv23 lv24 lv25 lv26 lv27 lv28 lv29 lv30 gt03)
 foreach(code IN LISTS SW_PRODUCTS)
@@ -144,6 +160,7 @@ if (SW_BUILD_TESTS)
     foreach(code IN LISTS SW_PRODUCTS)
         target_link_libraries(sw-tests PRIVATE sw-${code})
     endforeach()
+    target_link_libraries(sw-tests PRIVATE sw-license)
     enable_testing()
     add_test(NAME sw-tests COMMAND sw-tests)
 endif()

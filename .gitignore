@@ -1,7 +1,8 @@
 build*/
-third_party/
+/third_party/
 .DS_Store
 *.user
 .vs/
 .vscode/
 ui/skins.json
+__pycache__/

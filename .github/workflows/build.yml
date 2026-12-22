@@ -109,6 +109,14 @@ jobs:
           # create / process / destroy over and over (a host does it for every project that is opened): the resident memory must not keep growing
           build/sw-host-smoke --leaks build/plugins
 
+      - name: Licence server, release list and the demo silence (with the plug-ins' own C++ checks)
+        if: matrix.shard == 0 && runner.os == 'Linux'
+        run: |
+          python3 -m unittest discover -s tests -p 'test_release_manifest.py'
+          (cd server/license && SW_LICENSE_TOOL="$GITHUB_WORKSPACE/build/sw-license-tool" node --test test/*.test.js)
+          g++ -std=c++17 -O2 -Ibuild/_deps/clap-src/include tools/clap_fx_demo_check.cpp -ldl -o fx_demo_check
+          ./fx_demo_check "build/plugins/SW UT01 Gain.clap"
+
       - name: "Linux window (X11 host under Xvfb - the real helper, the real page, the pointer)"
         if: matrix.shard == 0 && runner.os == 'Linux'
         run: |

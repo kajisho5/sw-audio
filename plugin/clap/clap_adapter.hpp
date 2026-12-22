@@ -20,7 +20,9 @@
 #ifdef SW_SKIN_HEADER
 #include SW_SKIN_HEADER   // the product's design (tools/gen_skins.py): kSkinCss, kSkinHtml, kSkinW, kSkinH
 #endif
+#include "sw/demo_gate.hpp"
 #include "sw/denormal.hpp"
+#include "sw/license_state.hpp"
 #include "sw/loudness.hpp"
 #include "sw/param.hpp"
 #include "sw/shell.hpp"
@@ -37,6 +39,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <type_traits>
@@ -444,6 +447,10 @@ private:
         s->applyPending();
         s->restart_requested_.store(false);
         s->updateTail();
+        // the licence (main thread: reads the user's licence folder); without one, the demo silence (sw/demo_gate.hpp)
+        const auto lv = sw::license::productState(gui::codeOf(P::descriptor()->id), std::atoi(P::descriptor()->version));
+        s->demo_ = !lv.licensed || sw::license::forcedDemo();
+        s->gate_.prepare(sr, true);   // a new activation keeps the time played (the demo silence does not start over)
         return true;
     }
     static void deactivate(const clap_plugin_t* p) { self(p)->active_ = false; }
@@ -467,7 +474,11 @@ private:
         struct AudioGate { std::atomic<int>* g = nullptr; ~AudioGate() { if (g) g->store(0, std::memory_order_release); } } audioGate;
         if constexpr (HasExtraState<typename P::Core>::value) {
             int free = 0;
-            if (!s->extraGate_.compare_exchange_strong(free, 1, std::memory_order_acquire)) { copyThrough(pr); return CLAP_PROCESS_CONTINUE; }
+            if (!s->extraGate_.compare_exchange_strong(free, 1, std::memory_order_acquire)) {
+                copyThrough(pr);
+                if (s->demo_ && pr->audio_outputs_count > 0 && pr->audio_outputs[0].data32) s->gate_.process(pr->audio_outputs[0].data32, static_cast<int>(pr->audio_outputs[0].channel_count), static_cast<int>(pr->frames_count));
+                return CLAP_PROCESS_CONTINUE;
+            }
             audioGate.g = &s->extraGate_;
         }
         const auto t0 = std::chrono::steady_clock::now();
@@ -565,6 +576,7 @@ private:
             if constexpr (HasParamWrite<typename P::Core>::value) s->emitParamWrite(pr->out_events, next - 1);
             pos = next;
         }
+        if (s->demo_) s->gate_.process(ob.data32, static_cast<int>(nch), static_cast<int>(frames));   // unlicensed: the demo silence
         s->measure(ob.data32, nch, frames, 2);
         if constexpr (HasReadouts<P>::value) s->publishReadouts();
         if constexpr (HasLinkKey<P>::value) s->ro_[static_cast<size_t>(P::kLinkKeyReadout)].store(static_cast<double>(s->linkKeyFound_.load(std::memory_order_relaxed)), std::memory_order_relaxed);
@@ -827,6 +839,8 @@ private:
     std::array<std::vector<float>, 2> scClean_;   // room for a cleaned copy of the sidechain (allocated in activate)
     std::vector<float> scLink_;                   // room for the key read from another SW Link instance (allocated in activate)
     link::Member::KeyState keyState_; std::atomic<float> linkKeyFound_{0.0f};
+    sw::DemoGate gate_;   // the demo silence without a licence
+    bool demo_ = false;   // set in activate() only (the audio thread is stopped then)
     LoudnessMeter outLoud_;                       // the loudness of the output, published to SW Link every block (the others read it)
     // 0 free, 1 the audio thread is in process(), 2 the main thread is in loadExtra / saveExtra (cores with an extra state block only)
     std::atomic<int> extraGate_{0};

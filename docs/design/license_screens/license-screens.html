@@ -1,0 +1,138 @@
+<title>ライセンスと更新の画面案</title>
+<meta name="claude:search" content="SW AUDIO プラグインのライセンス有効化・体験表示・更新のお知らせと、導入アプリ SW AUDIO Central の画面案。状態を切り替えて触れるモックを見て、作ってよいかを決めるためのページ。暗い機材調。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600&family=Michroma&family=Noto+Sans+JP:wght@400;500;700&family=Space+Mono&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#050505;--ink:#f0f0f0;--mid:#b8b8b8;--low:#8e8e8e;--line:#2f3136;--ctl:#222327;--ok:#2bd14a;--warn:#f0c93d;--acc:#3b7fe6}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.7 "Noto Sans JP",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1080px;margin-inline:auto}
+.alt{background:#111215}
+h1{font:400 clamp(26px,4.4vw,40px)/1.25 "Noto Sans JP",sans-serif;font-weight:700;margin:0 0 10px}
+h2{font-size:clamp(21px,3vw,28px);line-height:1.35;margin:0 0 8px}h3{font-size:17px;margin:0 0 4px}
+p{margin:0 0 14px;max-width:68ch}.mid{color:var(--mid)}small{font-size:13px;color:var(--low)}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid #9cc0ff;outline-offset:2px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.tabs button{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--ctl);font-size:15px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:#050505;border-color:var(--ink)}
+.scroll{overflow-x:auto}
+/* plug-in */
+.plug{position:relative;width:960px;height:444px;background:#0c0c0d url(eq01.webp) 0 0/960px 444px no-repeat;border-radius:4px;overflow:hidden}
+.strip{position:absolute;left:10px;bottom:2px;height:20px;display:flex;gap:14px;align-items:center;font:500 13px/20px "Barlow Condensed","Noto Sans JP",sans-serif}
+.chip{display:flex;gap:6px;align-items:center;background:none;border:0;padding:0;font:inherit;letter-spacing:.03em;color:#cacaca;height:20px}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--c)}.chip:hover{color:#fff}
+.dlg{position:absolute;inset:0 0 24px;background:rgba(5,5,6,.74);display:grid;place-items:center}
+.box{width:700px;background:#17181b;border:1px solid #3a3c42;border-radius:8px;box-shadow:0 18px 50px #000;font-size:14px;line-height:1.55}
+.box header{display:flex;align-items:center;justify-content:space-between;padding:10px 10px 10px 20px;border-bottom:1px solid var(--line)}
+.box header b{font-size:16px}.x{width:32px;height:32px;border:0;background:none;font-size:20px;line-height:1}
+.box .c{display:grid;grid-template-columns:1.25fr 1fr;gap:24px;padding:16px 20px 18px}
+.box label{display:block;font-weight:500;margin-bottom:4px}
+.f{width:100%;height:38px;padding:0 10px;border:1px solid #4a4d55;border-radius:5px;background:#08090a;font:14px "Space Mono",monospace}
+.b{height:38px;padding:0 16px;border-radius:5px;border:1px solid #4a4d55;background:var(--ctl);font-size:14px;white-space:nowrap}
+.b.go{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.st{display:flex;gap:8px;align-items:baseline;margin:0 0 12px}
+.st i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c)}
+.msg{margin:10px 0 0;color:#ffd890}.code{font:12px/1.5 "Space Mono",monospace;color:#cacaca;overflow-wrap:anywhere;background:#08090a;border-radius:5px;padding:7px 9px;margin-bottom:8px}
+.sw{display:flex;gap:10px;align-items:center;padding:10px 20px;border-top:1px solid var(--line);font-size:14px}
+.sw input{appearance:none;width:36px;height:20px;border-radius:10px;background:#3f4045;position:relative;margin:0;flex:none}
+.sw input::after{content:"";position:absolute;inset:3px auto 3px 3px;width:14px;border-radius:50%;background:#e8e8e8}.sw input:checked{background:var(--acc)}.sw input:checked::after{left:19px}
+.pop{position:absolute;left:10px;bottom:30px;width:390px;background:#17181b;border:1px solid #3a3c42;border-radius:8px;padding:14px 16px;font-size:14px;line-height:1.55;box-shadow:0 12px 36px #000}
+.two{display:grid;grid-template-columns:240px minmax(0,1fr);gap:clamp(20px,4vw,52px);align-items:center}
+.nar{position:relative;width:240px;height:200px;overflow:hidden;border-radius:4px}.nar img{position:absolute;bottom:0;left:0;width:360px;max-width:none}
+.nar .strip{bottom:1px}
+dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px 40px;margin:0}dt{font-weight:700}dd{margin:0;color:var(--mid);font-size:15px}
+/* central */
+.app{width:1040px;height:640px;background:#101113;border:1px solid #34363c;border-radius:10px;overflow:hidden;display:grid;grid-template:52px minmax(0,1fr)/212px minmax(0,1fr);font-size:14px;line-height:1.5}
+.bar{grid-column:1/3;display:flex;align-items:center;gap:12px;padding:0 16px;background:linear-gradient(#1b1c1f,#0f1012);border-bottom:1px solid #000}
+.bar svg{height:22px}.bar span.w{font:14px Michroma,sans-serif;color:#cacaca}.bar span.r{margin-left:auto;color:var(--mid)}
+.side{background:#0c0d0f;padding:12px 10px;display:flex;flex-direction:column;gap:2px;border-right:1px solid #000}
+.side button{display:flex;justify-content:space-between;align-items:center;height:38px;padding:0 12px;border:0;border-radius:5px;background:none;color:var(--mid);text-align:left}
+.side button[aria-pressed=true]{background:#26282d;color:#fff}.side small{margin-top:auto;padding:0 12px;line-height:1.6}
+.main{display:flex;flex-direction:column;min-height:0}
+.head{display:flex;gap:14px;align-items:center;padding:16px 20px}.head div{flex:1}.head b{display:block;font-size:19px;line-height:1.35}
+.head .f{width:200px;font-family:inherit}
+.list{overflow-y:auto;flex:1;padding:0 20px 20px}
+.g{display:grid;grid-template-columns:12px minmax(0,1fr);margin-bottom:14px;border-radius:5px;overflow:hidden;background:#17181b}
+.g>i{background:linear-gradient(90deg,var(--k),color-mix(in srgb,var(--k) 55%,#000));}
+.g h4{margin:0;padding:8px 14px 6px;font-size:13px;font-weight:500;color:var(--mid)}
+.it{display:grid;grid-template-columns:58px minmax(0,1fr) 132px 96px;gap:12px;align-items:center;height:42px;padding:0 10px 0 14px;border-top:1px solid #0c0d0f}
+.it em{font:700 12px/22px "Space Mono",monospace;font-style:normal;text-align:center;border-radius:3px;background:var(--k);color:#08090a}
+.it span{color:var(--mid);font-size:13px}.it .b{height:30px;padding:0;font-size:13px}
+.pr{height:3px;background:#26282d}.pr i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+ol{margin:0;padding-left:1.4em;max-width:68ch}li{margin-bottom:10px}
+@media(max-width:700px){.plug,.app{zoom:.62}.two,dl{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<div class="band"><div class="in">
+<h1>ライセンスと更新の画面案</h1>
+<p class="mid">承認をもらうための案です。まだ製品には入れていません。下のボタンで状態を切り替えられます（キーやコードは見本）。</p>
+<div class="tabs" id="states"></div>
+<div class="scroll"><div class="plug" id="plug"></div></div>
+<p style="margin-top:14px" id="note"></p>
+</div></div>
+<div class="band alt"><div class="in">
+<h2>表示は画面の一番下の帯に置く</h2>
+<div class="two"><div class="nar"><img src="dy04.webp" alt="一番幅の狭い DY04 の下端"><div class="strip"><button class="chip" style="--c:var(--warn)" tabindex="-1"><i></i>体験中</button></div></div>
+<div><p>上のツールバーは製品ごとに中身が違い、空きのない画面があります。一番下の帯は 132 製品すべてに同じ形であり、左側が 112 px 以上空いています（全製品で測りました）。元のデザインには手を入れません。</p>
+<p class="mid">幅が一番狭い DY04 でも「体験中」は収まります。ここでは更新のお知らせを「新」の一文字に縮めます。</p></div></div>
+</div></div>
+<div class="band"><div class="in">
+<h2>プラグイン側の動き</h2>
+<dl>
+<div><dt>体験中</dt><dd>すべての機能が使えます。30 秒後から、60 秒ごとに 3 秒の無音が入ります（決定済みの仕様）。</dd></div>
+<div><dt>有効化</dt><dd>キーを入れて 1 回だけネットにつなぎます。その後はネットなしで動きます。1 本で 3 台まで。</dd></div>
+<div><dt>ネットのないパソコン</dt><dd>「このパソコンのコード」を別のパソコンで入力し、できたライセンスファイルを読み込みます。</dd></div>
+<div><dt>更新のお知らせ</dt><dd>初期設定はオフ。オンにすると 1 日 1 回だけ確認し、署名が正しいときだけ表示します。勝手に入れ替えることはありません。</dd></div>
+<div><dt>送る情報</dt><dd>有効化ではキーと、元に戻せない形にしたパソコンのコード。更新の確認では何も送りません。</dd></div>
+<div><dt>言語</dt><dd>パソコンの言語が日本語なら日本語、それ以外は英語。</dd></div>
+</dl></div></div>
+<div class="band alt"><div class="in">
+<h2>SW AUDIO Central</h2>
+<p class="mid">132 製品をまとめて入れる・更新する・消すためのアプリです。左の分類、検索、各ボタンは動きます。</p>
+<div class="scroll"><div class="app">
+<div class="bar"><svg viewBox="78 10 100 236" aria-hidden="true"><rect x="78" y="10" width="100" height="236" rx="18" fill="#3b7fe6"/><rect x="100" y="44" width="56" height="24" rx="12" fill="#070708"/><rect x="100" y="188" width="56" height="24" rx="12" fill="#070708"/></svg><span class="w">SW AUDIO</span><span>Central</span><span class="r">SWL-7K2M9-…　STUDIO　2 / 3 台</span></div>
+<nav class="side" id="side"></nav>
+<div class="main"><div class="head"><div><b id="ttl"></b><span class="mid" id="sub"></span></div><input class="f" id="q" placeholder="製品を検索" aria-label="製品を検索"><button class="b go" id="all"></button></div><div class="pr"><i id="pr"></i></div><div class="list" id="list"></div></div>
+</div></div>
+<dl style="margin-top:26px">
+<div><dt>入れる場所</dt><dd>自分のユーザー用フォルダに入れるので、管理者のパスワードは要りません。</dd></div>
+<div><dt>安全の確認</dt><dd>ダウンロードしたファイルのハッシュを確かめてから入れます。DAW が開いているときは、閉じるまで待ちます。</dd></div>
+<div><dt>体験用に入れる</dt><dd>ライセンスのない製品も入れられます。その場合は体験中として動きます。</dd></div>
+<div><dt>作る順番</dt><dd>プラグイン側が先です。Central はなくても、インストーラーで導入と更新はできます。</dd></div>
+</dl></div></div>
+<div class="band"><div class="in">
+<h2>決めてほしいこと</h2>
+<ol><li><b>プラグイン側の画面</b>を、この案で作ってよいか。</li><li><b>SW AUDIO Central</b> を、この案で作ってよいか。販売開始の後に回すこともできます。</li></ol>
+<p class="mid">直したいところは、そのまま言葉で返してもらえれば反映します。</p>
+</div></div>
+<script>{
+const $=s=>document.querySelector(s),D=[["CR01","Filter",0,"Creative・Instrument","#22a87c"],["CR02","Stutter",0,"Creative・Instrument","#22a87c"],["CR03","Granular",0,"Creative・Instrument","#22a87c"],["CR04","Freeze",0,"Creative・Instrument","#22a87c"],["CR05","Tape Stop",0,"Creative・Instrument","#22a87c"],["CR06","One Knob",0,"Creative・Instrument","#22a87c"],["CS01","Inductor Strip",0,"EQ","#3b7fe6"],["CS02","Console Strip",0,"EQ","#3b7fe6"],["CS03","Stepped Strip",0,"EQ","#3b7fe6"],["CS04","Modular Strip",0,"EQ","#3b7fe6"],["DL01","Echo",0,"Space・Time","#7a6be0"],["DL02","Tape Echo",0,"Space・Time","#7a6be0"],["DL03","Bbd",0,"Space・Time","#7a6be0"],["DL04","Multitap",0,"Space・Time","#7a6be0"],["DL05","Reverse",0,"Space・Time","#7a6be0"],["DY01","FET",0,"Dynamics・Mastering","#f0ad3d"],["DY02","Opto",0,"Dynamics・Mastering","#f0ad3d"],["DY03","Bus",0,"Dynamics・Mastering","#f0ad3d"],["DY04","Gate",0,"Dynamics・Mastering","#f0ad3d"],["DY05","De-ess",0,"Dynamics・Mastering","#f0ad3d"],["DY06","Vari-Mu",0,"Dynamics・Mastering","#f0ad3d"],["DY07","Snap",0,"Dynamics・Mastering","#f0ad3d"],["DY08","Clean",0,"Dynamics・Mastering","#f0ad3d"],["DY09","Transient",0,"Dynamics・Mastering","#f0ad3d"],["DY10","Multiband 4",0,"Dynamics・Mastering","#f0ad3d"],["DY11","Multiband 6",0,"Dynamics・Mastering","#f0ad3d"],["DY12","Parallel",0,"Dynamics・Mastering","#f0ad3d"],["EQ01","Passive",0,"EQ","#3b7fe6"],["EQ02","Surgical",0,"EQ","#3b7fe6"],["EQ03","Mid Shaper",0,"EQ","#3b7fe6"],["EQ04","Inductor",0,"EQ","#3b7fe6"],["EQ05","Console",0,"EQ","#3b7fe6"],["EQ06","Stepped",0,"EQ","#3b7fe6"],["EQ07","Dynamic",0,"EQ","#3b7fe6"],["EQ08","Linear",0,"EQ","#3b7fe6"],["EQ09","Tilt",0,"EQ","#3b7fe6"],["GT01","Amp",0,"Saturation","#e0693f"],["GT02","Cab Ir",0,"Saturation","#e0693f"],["GT03","Pedalboard",0,"Saturation","#e0693f"],["GT04","Bass Amp",0,"Saturation","#e0693f"],["GT05","Reamp",0,"Saturation","#e0693f"],["LO01","Low Harm",0,"Saturation","#e0693f"],["LO02","Sub Gen",0,"Saturation","#e0693f"],["LO03","Low Focus",0,"Saturation","#e0693f"],["LV01","Voice",1,"Vocal","#d4537e"],["LV02","Feedback",1,"Live","#f2f2f2"],["LV03","Channel",1,"Live","#f2f2f2"],["LV04","Safety limiter",1,"Live","#f2f2f2"],["LV05","Auto ducker",1,"Live","#f2f2f2"],["LV06","Stream master",1,"Live","#f2f2f2"],["LV07","Speech Agc",1,"Broadcast","#f2f2f2"],["LV08","Room Noise",1,"Restore","#6aa832"],["LV09","Hum Cut",1,"Restore","#6aa832"],["LV10","Voice Fx",1,"Vocal","#d4537e"],["LV11","Mic Switch",1,"Broadcast","#f2f2f2"],["LV12","Geq 31",1,"EQ","#3b7fe6"],["LV13","Live Peq",1,"EQ","#3b7fe6"],["LV14","Align",1,"Meter","#a3a39f"],["LV15","Auto Mixer",1,"Broadcast","#f2f2f2"],["LV16","Live Gate",1,"Dynamics・Mastering","#f0ad3d"],["LV17","Bus Comp",1,"Dynamics・Mastering","#f0ad3d"],["LV18","Pop Guard",1,"Broadcast","#f2f2f2"],["LV19","Av Sync",1,"Meter","#a3a39f"],["LV20","Rta",1,"Meter","#a3a39f"],["LV21","Test Gen",1,"Meter","#a3a39f"],["LV22","Polarity",1,"Meter","#a3a39f"],["LV23","Loudness",1,"Meter","#a3a39f"],["LV24","Live Reverb",1,"Space・Time","#7a6be0"],["LV25","Live Delay",1,"Space・Time","#7a6be0"],["LV26","Mono",1,"Space・Time","#7a6be0"],["LV27","Scene Sync",1,"Broadcast","#f2f2f2"],["LV28","Remote Hub",1,"Broadcast","#f2f2f2"],["LV29","Interp Mix",1,"Broadcast","#f2f2f2"],["LV30","Recorder",1,"Broadcast","#f2f2f2"],["MD01","Chorus",0,"Space・Time","#7a6be0"],["MD02","Flanger",0,"Space・Time","#7a6be0"],["MD03","Phaser",0,"Space・Time","#7a6be0"],["MD04","Tremolo Pan",0,"Space・Time","#7a6be0"],["MD05","Rotary",0,"Space・Time","#7a6be0"],["MD06","Freq Shift",0,"Space・Time","#7a6be0"],["MD07","Ensemble",0,"Space・Time","#7a6be0"],["MS01","Maximizer",0,"Dynamics・Mastering","#f0ad3d"],["MS02","True Peak",0,"Dynamics・Mastering","#f0ad3d"],["MS03","Multiband Limit",0,"Dynamics・Mastering","#f0ad3d"],["MS04","Clipper",0,"Dynamics・Mastering","#f0ad3d"],["MS05","Leveler",0,"Dynamics・Mastering","#f0ad3d"],["MS06","Master Chain",0,"Dynamics・Mastering","#f0ad3d"],["MS07","Dither",0,"Dynamics・Mastering","#f0ad3d"],["MT01","Loudness",0,"Meter","#a3a39f"],["MT02","Spectrum",0,"Meter","#a3a39f"],["MT03","Spectrogram",0,"Meter","#a3a39f"],["MT04","Phase Scope",0,"Meter","#a3a39f"],["MT05","Vu Ppm",0,"Meter","#a3a39f"],["RS01","Denoise",0,"Restore","#6aa832"],["RS03","Dehum",0,"Restore","#6aa832"],["RS04","Declick",0,"Restore","#6aa832"],["RS05","Declip",0,"Restore","#6aa832"],["RS06","Dereverb",0,"Restore","#6aa832"],["RS07","Mouth Noise",0,"Restore","#6aa832"],["RV01","Hall",0,"Space・Time","#7a6be0"],["RV02","Plate",0,"Space・Time","#7a6be0"],["RV03","Spring",0,"Space・Time","#7a6be0"],["RV04","Convolution",0,"Space・Time","#7a6be0"],["RV05","Chamber",0,"Space・Time","#7a6be0"],["RV06","Shimmer",0,"Space・Time","#7a6be0"],["RV07","Early",0,"Space・Time","#7a6be0"],["RV08","Gated",0,"Space・Time","#7a6be0"],["SA01","Tape",0,"Saturation","#e0693f"],["SA02","Console Sum",0,"Saturation","#e0693f"],["SA03","Tube",0,"Saturation","#e0693f"],["SA04","Transformer",0,"Saturation","#e0693f"],["SA05","Exciter",0,"Saturation","#e0693f"],["SA06","Saturator",0,"Saturation","#e0693f"],["SA07","Lo-Fi",0,"Saturation","#e0693f"],["SA08","Bitcrush",0,"Saturation","#e0693f"],["ST01","Imager",0,"Space・Time","#7a6be0"],["ST02","Mid Side",0,"Space・Time","#7a6be0"],["ST03","Phase Align",0,"Space・Time","#7a6be0"],["ST04","Center",0,"Space・Time","#7a6be0"],["ST05","Phones",0,"Space・Time","#7a6be0"],["ST06","Mono Low",0,"Space・Time","#7a6be0"],["UT01","Gain",0,"Meter","#a3a39f"],["UT02","Mono Check",0,"Meter","#a3a39f"],["UT03","Reference",0,"Meter","#a3a39f"],["VO01","Tune",0,"Vocal","#d4537e"],["VO02","Tune Rt",0,"Vocal","#d4537e"],["VO03","Harmony",0,"Vocal","#d4537e"],["VO04","Doubler",0,"Vocal","#d4537e"],["VO05","Rider",0,"Vocal","#d4537e"],["VO06","Formant",0,"Vocal","#d4537e"],["VO07","Vocal Strip",0,"Vocal","#d4537e"],["VO08","Breath",0,"Vocal","#d4537e"]];
+const TR='<button class="chip" style="--c:var(--warn)" data-go="key"><i></i>体験中 — 有効化する</button>',OK='<button class="chip" style="--c:var(--ok)" data-go="done"><i></i>有効化済み</button>',NEW='<button class="chip" style="--c:#9cc0ff" data-go="new"><i></i>1.2.0 が出ています</button>';
+const dlg=(st,form,msg,on)=>`<div class="dlg"><div class="box" role="dialog" aria-label="ライセンス"><header><b>ライセンス — SW EQ01 Passive</b><button class="x" data-go="${on?'ok':'trial'}" aria-label="閉じる">×</button></header><div class="c"><div>${st}${form}${msg}</div><div><label>このパソコンのコード</label><div class="code">3f9a1c07 5be2d846 90a7c13e 6d42f8b5<br>c81e07a9 24d6b35f 7a90ce18 b3f5d264</div><button class="b">コピー</button></div></div><div class="sw"><input type="checkbox" id="u" ${on?'checked':''}><label for="u">新しいバージョンを 1 日 1 回確認する</label></div></div></div>`;
+const T='<p class="st" style="--c:var(--warn)"><i></i><span>体験中です。60 秒ごとに 3 秒の無音が入ります。</span></p>';
+const F=v=>`<label for="k">ライセンスキー</label><input class="f" id="k" placeholder="SWL-XXXXX-XXXXX-XXXXX-XXXXX" value="${v}"><div class="row"><button class="b go" data-go="done">有効化する</button><button class="b">ライセンスファイルを読み込む</button></div>`;
+const S={trial:['体験中',TR,'','帯の左に「体験中」と出ます。押すとライセンスの画面が開きます。'],
+key:['キーを入れる',TR,dlg(T,F(''),'',0),'キーを入れて「有効化する」を押すだけです。ネットがないときは、右のコードとライセンスファイルを使います。'],
+err:['有効化できないとき',TR,dlg(T,F('SWL-7K2M9-4TQXA-0HN3R-8VBCE'),'<p class="msg">このキーは 3 台で使用中です。使わなくなったパソコンを解除すると、ここで使えます。</p><div class="row"><button class="b">パソコンの一覧を開く</button></div>',0),'理由と、次にすることを一緒に出します。'],
+done:['有効化した直後',OK,dlg('<p class="st" style="--c:var(--ok)"><i></i><span>このパソコンで有効化されています。</span></p>','<p style="margin:0">対象：STUDIO（1.x の更新はすべて無料）<br>有効化したパソコン：2 / 3 台</p><div class="row"><button class="b">パソコンの一覧を開く</button></div>','',1),'同じライセンスの製品は、キーを入れ直さなくてもまとめて有効になります。'],
+ok:['ふだん',OK,'','有効化した後は、緑の点と「有効化済み」だけです。'],
+new:['新しいバージョン',OK+NEW,'<div class="pop"><b>1.2.0 が出ています</b><p style="margin:4px 0 0">いま使っているのは 1.1.0 です。更新は無料です。</p><div class="row"><button class="b go">ダウンロードページを開く</button><button class="b" data-go="ok">今回は知らせない</button></div></div>','帯に一行出るだけで、音作りの途中に画面をふさぎません。開くのは押したときだけです。']};
+let cur='key';
+const show=()=>{$('#states').innerHTML=Object.entries(S).map(([k,v])=>`<button data-go="${k}" aria-pressed="${k===cur}">${v[0]}</button>`).join('');$('#plug').innerHTML=S[cur][2]+`<div class="strip">${S[cur][1]}</div>`;$('#note').textContent=S[cur][3]};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b){cur=b.dataset.go;show()}});show();
+// Central: 0 = not installed, 1 = 1.1.0, 2 = 1.2.0
+const st=new Map(D.map(([c,,l],i)=>[c,l?(c==='LV03'?1:0):(i%5===4?0:1)]));
+let tab='all',busy=false;
+const M={all:['すべての製品',()=>true],up:['更新がある製品',d=>st.get(d[0])===1],in:['入っている製品',d=>st.get(d[0])>0],studio:['STUDIO',d=>!d[2]],live:['LIVE',d=>d[2]]};
+const draw=()=>{const n=D.filter(M.up[1]).length,q=$('#q').value.trim().toLowerCase();
+$('#side').innerHTML=Object.entries(M).map(([k,[t,f]])=>`<button data-t="${k}" aria-pressed="${k===tab}">${t}<span>${D.filter(f).length}</span></button>`).join('')+'<small>VST3・CLAP・AU<br>（形式は設定で選べます）</small>';
+$('#ttl').textContent=n?`${n} 製品に更新があります`:'すべて最新です';$('#sub').textContent='最新は 1.2.0（2026-12-22）';$('#all').textContent=n?'すべて更新':'最新です';$('#all').disabled=!n||busy;
+const v=D.filter(M[tab][1]).filter(d=>!q||(d[0]+' '+d[1]).toLowerCase().includes(q)),g=new Map();
+v.forEach(d=>{const k=(d[2]?'LIVE　':'STUDIO　')+d[3];g.has(k)||g.set(k,[]);g.get(k).push(d)});
+$('#list').innerHTML=[...g].map(([k,a])=>`<section class="g" style="--k:${a[0][4]}"><i></i><div><h4>${k}</h4>${a.map(d=>{const s=st.get(d[0]);return `<div class="it" style="--k:${d[4]}"><em>${d[0]}</em><div>${d[1]}</div><span>${s?(s===1?'1.1.0 → 1.2.0':'1.2.0'):'入っていません'}${d[2]?'（体験）':''}</span><button class="b" data-p="${d[0]}">${['入れる','更新','消す'][s]}</button></div>`}).join('')}</div></section>`).join('')||'<p class="mid">見つかりません。別の言葉で探してください。</p>'};
+$('#side').onclick=e=>{const b=e.target.closest('[data-t]');if(b){tab=b.dataset.t;draw();$('#list').scrollTop=0}};
+$('#q').oninput=draw;$('#list').onclick=e=>{const b=e.target.closest('[data-p]');if(b){const c=b.dataset.p;st.set(c,st.get(c)===2?0:2);draw()}};
+$('#all').onclick=()=>{busy=true;const a=D.filter(M.up[1]),N=a.length;const t=setInterval(()=>{a.splice(0,4).forEach(d=>st.set(d[0],2));$('#pr').style.width=100*(1-a.length/N)+'%';if(!a.length){clearInterval(t);busy=false;setTimeout(()=>$('#pr').style.width=0,500)}draw()},90)};draw();
+}</script>
