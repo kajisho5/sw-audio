@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns ui/sw-ui.css, ui/sw-ui.js, ui/displays.js, ui/host.js and ui/products.json into one C++ header (byte arrays: MSVC refuses long string literals).
+"""Turns ui/sw-ui.css, ui/sw-ui.js, ui/displays.js, ui/licence.js, ui/host.js and ui/products.json into one C++ header (byte arrays: MSVC refuses long string literals).
 usage: tools/embed_ui.py <output.hpp>"""
 import base64, json, pathlib, re, sys
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -16,7 +16,7 @@ def fonts_css():
     css = (root / "ui/fonts.css").read_text(encoding="utf-8")
     return re.sub(r"url\(fonts/([^)]+)\)", lambda m: "url(data:font/woff2;base64," + base64.b64encode((root / "ui/fonts" / m.group(1)).read_bytes()).decode() + ")", css).encode()
 parts.append(arr("kCss", fonts_css() + b"\n" + (root / "ui/sw-ui.css").read_bytes()))
-parts.append(arr("kJs", (root / "ui/sw-ui.js").read_bytes() + b"\n" + (root / "ui/displays.js").read_bytes()))
+parts.append(arr("kJs", (root / "ui/sw-ui.js").read_bytes() + b"\n" + (root / "ui/displays.js").read_bytes() + b"\n" + (root / "ui/licence.js").read_bytes()))
 parts.append(arr("kHostJs", (root / "ui/host.js").read_bytes()))
 prod = json.loads((root / "ui/products.json").read_text())
 items = []

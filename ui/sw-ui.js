@@ -560,11 +560,13 @@
     if (skinBox) bindSkin();
 
     // ---- EVO bar and live readouts
+    let strip = null;     // the strip of level meters under the design (22 px)
+    let licence = null;   // the licence and update part of the strip (ui/licence.js)
     const bar = el('div', 'evobar'); const evoT = el('span', 'evot', prod.evo || ''); const cpu = el('span', 'cpu');
     const mk = lab => { const m = el('span', 'mtr'); const bars = [el('i'), el('i')]; bars.forEach(b => m.append(b)); m.title = lab; return { m, bars }; };
     const mi = mk('IN'), mo = mk('OUT');
     if (skinBox) {
-      const strip = document.createElement('div'); strip.style.cssText = 'height:22px;background:#0c0c0d;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:0 10px;border-top:1px solid #000;box-sizing:border-box';
+      strip = document.createElement('div'); strip.style.cssText = 'height:22px;background:#0c0c0d;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:0 10px;border-top:1px solid #000;box-sizing:border-box';
       strip.append(el('span', 'ml', 'IN'), mi.m, el('span', 'ml', 'OUT'), mo.m, cpu);
       const st2 = document.createElement('style'); st2.textContent = '.ml{font-size:9px;color:#8e8e8e;font-family:Barlow Condensed,sans-serif}.mtr{display:inline-flex;flex-direction:column;gap:2px;width:70px}.mtr i{display:block;height:4px;width:0;background:#6fbf73;border-radius:1px}.mtr i.hot{background:#d9534f}.cpu{font-family:Space Mono,monospace;font-size:10px;color:#8e8e8e}';
       skinBox.parentNode.append(st2, strip);
@@ -639,8 +641,8 @@
     // (the smaller of the two ratios, at the top left; between 25 % and 400 %). Only the window asks for it (opt.fit): the preview keeps the natural size.
     let fit = null;
     if (skinBox) {
-      const sh = skinBox.parentNode, strip = sh.lastElementChild, box2 = document.createElement('div');
-      const natural = [skinBox.offsetWidth, skinBox.offsetHeight + (strip && strip !== skinBox ? strip.offsetHeight : 0)];
+      const sh = skinBox.parentNode, box2 = document.createElement('div');
+      const natural = [skinBox.offsetWidth, skinBox.offsetHeight + strip.offsetHeight];
       box2.style.cssText = 'position:relative;transform-origin:0 0;width:' + natural[0] + 'px;height:' + natural[1] + 'px';
       [...sh.childNodes].forEach(n => box2.appendChild(n));   // (the styles too: a <style> works anywhere in the shadow tree)
       sh.appendChild(box2);
@@ -654,9 +656,10 @@
       if (opt.fit) { root.style.cssText += ';position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden'; global.addEventListener('resize', apply); }
       if (chip) chip.addEventListener('click', () => { const cur = Math.round(k * 100); bridge.call('zoom', String(steps.find(x => x > cur) || steps[0])); });
       apply();
+      if (global.SWLICENCE) licence = global.SWLICENCE.attach(strip, bridge, prod);
       fit = { natural, scale: () => k, chip, box: box2, apply };
     }
-    return { destroy() { clearInterval(timer); if (fit) global.removeEventListener('resize', fit.apply); root.innerHTML = ''; }, values: () => vals.slice(), host, fit };
+    return { destroy() { clearInterval(timer); if (licence) licence.destroy(); if (fit) global.removeEventListener('resize', fit.apply); root.innerHTML = ''; }, values: () => vals.slice(), host, fit };
   }
 
   global.SWUI = { mount, makeCurve, format, parseValue };

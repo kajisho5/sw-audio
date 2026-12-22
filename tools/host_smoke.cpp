@@ -316,6 +316,18 @@ void messageChecks(const clap_plugin_t* p, const std::string& code, Run& run, Ev
     if (up.find("nan") != std::string::npos || up.find("inf") != std::string::npos) fail("the update script has nan / inf");
     if (std::string(m->send(p, "garbage")).size() || std::string(m->send(p, "c")).size()) fail("a malformed message got a reply");
     zoomChecks(p, m, fail);
+    // the licence and update screen: this build checks no licences (state "off"); nothing a page sends gets a licence in, another address opened or a version mentioned; the choice about updates is kept
+    {
+        auto has = [](const std::string& a, const char* b) { return a.find(b) != std::string::npos; };
+        std::string r = m->send(p, "c licinfo");
+        if (r.rfind("SWHOST.licence({state:\"off\"", 0) != 0 || !has(r, "updates:false,check:false,newer:\"\"")) fail("licinfo replied: " + r);
+        for (const char* bad : {"c licinstall", "c licinstall %00%FF%", "c licinstall SW-LICENSE%201%0Akey%3D1%0Aproduct%3Dall%0Asig%3DAAAA"}) { r = m->send(p, bad); if (!has(r, "result:\"bad\"") && !has(r, "result:\"unknown\"")) fail(std::string(bad) + " replied: " + r); }
+        r = m->send(p, "c licopen https://example.com"); if (!r.empty()) fail("licopen took another address: " + r);
+        r = m->send(p, "c updset 1"); if (!has(r, "result:\"\",updates:true,check:true")) fail("updset 1 replied: " + r);
+        r = m->send(p, "c updtext SW-UPDATE%201%0Akey%3D1%0Aversion%3D99.0.0%0Adate%3D2026-12-22%0Asig%3DAAAA"); if (!has(r, "newer:\"\"")) fail("an unsigned version was believed: " + r);
+        r = m->send(p, "c licinfo"); if (!has(r, "updates:true,check:false")) fail("the choice about updates was not kept: " + r);
+        r = m->send(p, "c updset 0"); if (!has(r, "updates:false,check:false")) fail("updset 0 replied: " + r);
+    }
     // presets: save, list, load, delete in a temporary HOME (the same folder rules as the window)
     const std::string pre = std::string("c presetsave smoke%20test a.b=1;c_d=-2.5e-3;e=0");
     const std::string sv = m->send(p, pre.c_str());

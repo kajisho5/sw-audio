@@ -71,6 +71,7 @@ private:
 };
 }  // namespace
 
+bool openUrl(const std::string& url) { NSURL* u = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]]; return u && [[NSWorkspace sharedWorkspace] openURL:u]; }
 const char* platformApi() { return "cocoa"; }
 std::unique_ptr<View> createView(const std::string& html, std::function<std::string(const std::string&)> onMessage, double) { return std::make_unique<MacView>(html, std::move(onMessage)); }
 }  // namespace sw::gui

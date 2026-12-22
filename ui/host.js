@@ -4,7 +4,7 @@
    Poll answer (native -> page): SWHOST.update([plain values], latencyMs, cpu, [inL, inR, outL, outR in dBFS], [64 band levels of the output in dB, log-spaced 20 Hz - 20 kHz], [the values the core measures: PLUGIN readouts trait, only for products that have one], [stereo: correlation, then L R of 160 recent samples], [SW Link: the number of other SW AUDIO instances in this process (-1: not in the registry), then - after the page sent "c linkwatch 1" - the sum of their output spectra, 64 dB values]). A poll is sent every 50 ms while the page is visible. */
 (function () {
   const post = m => { try { if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sw) window.webkit.messageHandlers.sw.postMessage(m); else if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(m); } catch (e) {} };
-  let vals = SWBOOT.values.slice(), info = { latencyMs: SWBOOT.latencyMs || 0 }; const listeners = [], presetListeners = [], linkListeners = []; const pending = new Set();
+  let vals = SWBOOT.values.slice(), info = { latencyMs: SWBOOT.latencyMs || 0 }; const listeners = [], presetListeners = [], linkListeners = [], licenceListeners = []; const pending = new Set();
   const bridge = {
     values: () => vals,
     set: (i, v) => { vals[i] = v; pending.add(i); post('s ' + i + ' ' + v); },
@@ -12,6 +12,7 @@
     call: (name, ...a) => post(['c', name, ...a].join(' ')),
     onChange: cb => listeners.push(cb), info: () => info,
     onPreset: cb => presetListeners.push(cb),   // cb('list', [names], selected) | cb('loaded', name, body) | cb('error', text)
+    onLicence: cb => licenceListeners.push(cb), // cb({state, why, products, major, machine, server, version, result, updates, check, newer}): plugin/clap/gui_license.hpp
     onLinkList: cb => linkListeners.push(cb)    // cb([[product, track name, kind, LUFS], ...]): the other SW AUDIO instances in this host (after bridge.call('linklist'))
   };
   window.SWHOST = {
@@ -19,6 +20,7 @@
     presetLoaded(n, body) { presetListeners.forEach(cb => cb('loaded', n, body)); },
     presetPasted(body) { presetListeners.forEach(cb => cb('pasted', body)); },
     presetError(t) { presetListeners.forEach(cb => cb('error', t)); },
+    licence(o) { licenceListeners.forEach(cb => cb(o)); },
     linkList(l) { linkListeners.forEach(cb => cb(l)); },
     update(v, lat, cpu, m, sp, ro, st, lk) {
       info = { latencyMs: lat, cpu: cpu < 0 ? undefined : cpu, meters: m, spectrum: sp, readouts: ro, stereo: st, link: lk };

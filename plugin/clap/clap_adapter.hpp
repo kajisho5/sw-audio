@@ -15,6 +15,7 @@
 #include "sw_message.h"
 #include "gui_paths.hpp"
 #include "gui_view.hpp"
+#include "gui_license.hpp"
 #include "gui_zoom.hpp"
 #include "swlink.hpp"
 #ifdef SW_SKIN_HEADER
@@ -288,6 +289,19 @@ private:
             if (name == "zoom") { pl.guiZoom(arg); return; }
             pl.guiCall(name, arg);
         }
+        // the licence and update screen (gui_license.hpp). A licence that was just put in, here or by another product's window, ends the demo silence at once
+        bool licenceCall(const std::string& name, const std::string& args, std::string& script) {
+            if (!gui::LicenceDesk::handles(name)) return false;
+            const std::string code = gui::codeOf(P::descriptor()->id), version = P::descriptor()->version; const int major = std::atoi(version.c_str()); const auto& keys = sw::license::builtInKeys();
+            gui::LicenceDesk d; d.version = version; d.documents = gui::documentsDir(); d.machine = sw::license::thisMachine(); d.forcedDemo = sw::license::forcedDemo(); d.keys = keys.data(); d.numKeys = keys.size();
+            d.state = [&] { return sw::license::productState(code, major); };
+            d.install = [&](std::string_view t, sw::license::License& l, std::string& e) { return sw::license::installForProduct(t, code, major, l, e); };
+            d.now = [] { return static_cast<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); };
+            d.open = [](const std::string& url) { return gui::openUrl(url); };
+            bool licensed = false; script = d.call(name, args, licensed);
+            if (licensed) pl.demo_.store(false, std::memory_order_relaxed);
+            return true;
+        }
         // the other SW AUDIO instances in this host (SW Link), for the chooser of a source: SWHOST.linkList([[product, track name, kind (0 vocal .. 6 other, 255 not known), short-term LUFS of its output], ...]);
         std::string linkListScript() {
             std::string out = "SWHOST.linkList([";
@@ -449,7 +463,7 @@ private:
         s->updateTail();
         // the licence (main thread: reads the user's licence folder); without one, the demo silence (sw/demo_gate.hpp)
         const auto lv = sw::license::productState(gui::codeOf(P::descriptor()->id), std::atoi(P::descriptor()->version));
-        s->demo_ = !lv.licensed || sw::license::forcedDemo();
+        s->demo_.store(!lv.licensed || sw::license::forcedDemo(), std::memory_order_relaxed);
         s->gate_.prepare(sr, true);   // a new activation keeps the time played (the demo silence does not start over)
         return true;
     }
@@ -476,7 +490,7 @@ private:
             int free = 0;
             if (!s->extraGate_.compare_exchange_strong(free, 1, std::memory_order_acquire)) {
                 copyThrough(pr);
-                if (s->demo_ && pr->audio_outputs_count > 0 && pr->audio_outputs[0].data32) s->gate_.process(pr->audio_outputs[0].data32, static_cast<int>(pr->audio_outputs[0].channel_count), static_cast<int>(pr->frames_count));
+                if (s->demo_.load(std::memory_order_relaxed) && pr->audio_outputs_count > 0 && pr->audio_outputs[0].data32) s->gate_.process(pr->audio_outputs[0].data32, static_cast<int>(pr->audio_outputs[0].channel_count), static_cast<int>(pr->frames_count));
                 return CLAP_PROCESS_CONTINUE;
             }
             audioGate.g = &s->extraGate_;
@@ -576,7 +590,7 @@ private:
             if constexpr (HasParamWrite<typename P::Core>::value) s->emitParamWrite(pr->out_events, next - 1);
             pos = next;
         }
-        if (s->demo_) s->gate_.process(ob.data32, static_cast<int>(nch), static_cast<int>(frames));   // unlicensed: the demo silence
+        if (s->demo_.load(std::memory_order_relaxed)) s->gate_.process(ob.data32, static_cast<int>(nch), static_cast<int>(frames));   // unlicensed: the demo silence
         s->measure(ob.data32, nch, frames, 2);
         if constexpr (HasReadouts<P>::value) s->publishReadouts();
         if constexpr (HasLinkKey<P>::value) s->ro_[static_cast<size_t>(P::kLinkKeyReadout)].store(static_cast<double>(s->linkKeyFound_.load(std::memory_order_relaxed)), std::memory_order_relaxed);
@@ -840,7 +854,7 @@ private:
     std::vector<float> scLink_;                   // room for the key read from another SW Link instance (allocated in activate)
     link::Member::KeyState keyState_; std::atomic<float> linkKeyFound_{0.0f};
     sw::DemoGate gate_;   // the demo silence without a licence
-    bool demo_ = false;   // set in activate() only (the audio thread is stopped then)
+    std::atomic<bool> demo_{false};   // set in activate(); cleared by the window when a licence is put in
     LoudnessMeter outLoud_;                       // the loudness of the output, published to SW Link every block (the others read it)
     // 0 free, 1 the audio thread is in process(), 2 the main thread is in loadExtra / saveExtra (cores with an extra state block only)
     std::atomic<int> extraGate_{0};
