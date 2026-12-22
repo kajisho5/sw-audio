@@ -18,7 +18,8 @@ struct Verdict {
     bool enforced = false;   // this build checks licences at all
     bool licensed = true;    // play without the demo silence
     Status status = Status::NotALicense;   // of the best file found
-    std::string detail;      // for the screen: the licence id and products, or why not
+    std::string detail;      // the licence id and products, or why not (a line for a log)
+    License license;         // what that file says (empty when none had a good signature)
 };
 
 const std::vector<PublicKey>& builtInKeys();   // the public keys this build accepts (licences and update information)

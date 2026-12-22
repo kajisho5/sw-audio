@@ -1,6 +1,7 @@
 // Windows: the plug-in window is a child window of the host's parent HWND that carries a WebView2 (Edge) control.
 #include "gui_view.hpp"
 #include <windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <wrl.h>
 #include <WebView2.h>
@@ -89,6 +90,7 @@ private:
 
 const char* platformApi() { return "win32"; }
 std::unique_ptr<View> createView(const std::string& html, std::function<std::string(const std::string&)> onMessage, double) { return std::make_unique<WinView>(html, std::move(onMessage)); }
+bool openUrl(const std::string& url) { return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32; }
 std::string nativeDocumentsDir() {
     wchar_t buf[MAX_PATH] = {};
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, buf)) || !buf[0]) return "";

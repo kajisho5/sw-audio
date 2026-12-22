@@ -17,6 +17,7 @@
 //   POST /deactivate         the form behind those buttons (key, machine), the same limit as /api/deactivate
 //   GET  /api/latest         the newest version as a signed text (core/include/sw/update_info.hpp); 404 before the first release
 //   POST /api/download       {key} -> {version, date, files: [{name, platform, size, sha256, url}]}; the links work for an hour
+//   GET/POST /download      the same list as a page (the plug-ins open it when there is a new version)
 //   GET  /download/<version>/<file>?e=&s=   the file from the bucket (one byte range is answered, so a broken-off download can go on)
 // Secrets (wrangler secret put): STRIPE_WEBHOOK_SECRET, STRIPE_API_KEY (restricted: read Checkout Sessions and Products),
 // LICENSE_KEY_SECRET (HMAC for licence keys), LICENSE_PRIVATE_KEY (Ed25519, PKCS#8, base64). Vars: LICENSE_KEY_ID, LICENSE_MAJOR,
@@ -111,8 +112,8 @@ async function thanks(url, env, deps) {
   const body = `<p>ご購入ありがとうございます。ライセンスキー：</p><p class="key">${esc(key)}</p>
 <p>対象：${esc(l.products)}（${esc(l.major)}.x の更新はすべて無料）</p>
 <p>このキーは控えておいてください（このページは再読み込みで再表示できます）。1 本のライセンスで ${esc(env.MAX_ACTIVATIONS ?? 3)} 台まで使えます。</p>
-<h2>有効化</h2><p>プラグインの画面右上の TRIAL を押し、LICENCE KEY にこのキーを入れて ACTIVATE。インターネットにつながらないパソコンは、そのパソコンの画面に出る「THIS COMPUTER」のコードをここに入れると、ライセンスファイルをダウンロードできます（LICENCE FILE で読み込みます）。</p>
-<form method="post" action="/activate"><input type="hidden" name="key" value="${esc(key)}"><input name="machine" size="70" placeholder="THIS COMPUTER のコード（64 文字）" pattern="[0-9a-fA-F]{64}" required> <button>ライセンスファイルを作る</button></form>
+<h2>有効化</h2><p>製品のライセンス画面で、このキーを入れて有効化します。SW AUDIO のプラグインでは、画面の左下の「体験中 — 有効化する」（英語の表示では Trial — activate）を押すと開きます。インターネットにつながらないパソコンは、そのライセンス画面に出る「このパソコンのコード」をここに入れると、ライセンスファイルをダウンロードできます（「ライセンスファイルを読み込む」で読み込みます）。</p>
+<form method="post" action="/activate"><input type="hidden" name="key" value="${esc(key)}"><input name="machine" size="70" placeholder="このパソコンのコード（64 文字）" pattern="\\s*([0-9a-fA-F]\\s*){64}" required> <button>ライセンスファイルを作る</button></form>
 <p>使わなくなったパソコンの解除は <a href="/manage">/manage</a>（1 年に ${esc(env.MAX_DEACTIVATIONS ?? 3)} 回まで）。</p>`;
   return html(page('ライセンス', body));
 }
@@ -156,15 +157,15 @@ async function activateApi(request, env, deps) {
   return api({ license: r.license, error: r.error, code: r.code, active: r.active, max: r.max }, r.status);   // JSON leaves out the undefined ones
 }
 function activateFormPage(env) {
-  return html(page('有効化（ライセンスファイル）', `<p>インターネットにつながらないパソコンで使うときは、ここでライセンスキーと、そのパソコンのプラグインの画面（LICENCE）に出る「THIS COMPUTER」のコードを入れて、ライセンスファイルを作ります。できたファイルをそのパソコンへ移し、LICENCE FILE で読み込んでください。</p>
+  return html(page('有効化（ライセンスファイル）', `<p>インターネットにつながらないパソコンで使うときは、ここでライセンスキーと、そのパソコンの製品のライセンス画面に出る「このパソコンのコード」を入れて、ライセンスファイルを作ります。できたファイルをそのパソコンへ移し、「ライセンスファイルを読み込む」で読み込んでください。</p>
 <form method="post" action="/activate"><p><input name="key" size="34" placeholder="SWL-XXXXX-XXXXX-XXXXX-XXXXX" required></p>
-<p><input name="machine" size="70" placeholder="THIS COMPUTER のコード（64 文字）" pattern="[0-9a-fA-F]{64}" required></p><p><button>ライセンスファイルを作る</button></p></form>
+<p><input name="machine" size="70" placeholder="このパソコンのコード（64 文字）" pattern="\\s*([0-9a-fA-F]\\s*){64}" required></p><p><button>ライセンスファイルを作る</button></p></form>
 <p>1 本のライセンスで ${esc(env.MAX_ACTIVATIONS ?? 3)} 台まで使えます。使わなくなったパソコンの解除は <a href="/manage">/manage</a>。</p>`));
 }
 async function activateForm(request, env, deps) {
   let form;
   try { form = new URLSearchParams(await readBody(request, 4096)); } catch { return html(page('有効化', '<p>入力が長すぎます。</p>'), 413); }
-  const r = await activation(form.get('key'), (form.get('machine') ?? '').trim().toLowerCase(), env, deps);
+  const r = await activation(form.get('key'), (form.get('machine') ?? '').replace(/\s+/g, '').toLowerCase(), env, deps);   // (the screen shows the code in groups)
   if (!r.license) return html(page('有効化できませんでした', `<p>${esc(r.error)}</p>`), r.status);
   return new Response(r.license, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="SW_AUDIO.swlicense"', ...SECURITY_HEADERS } });
 }
@@ -205,7 +206,7 @@ async function manageList(key, env, deps, note = '') {
   const max = Number(env.MAX_ACTIVATIONS ?? 3);
   const rows = list.map((a) => `<tr><td class="m">${esc(a.machine.slice(0, 8))}…${esc(a.machine.slice(-4))}</td><td>${esc(String(a.created_at).slice(0, 10))}</td><td>${left > 0
     ? `<form method="post" action="/deactivate"><input type="hidden" name="key" value="${esc(f.key)}"><input type="hidden" name="machine" value="${esc(a.machine)}"><button>解除</button></form>` : ''}</td></tr>`).join('');
-  return html(page('有効化したパソコン', `${note}<p>${esc(list.length)} / ${esc(max)} 台。コードはプラグインの画面（LICENCE）の「THIS COMPUTER」の最初と最後の文字です。</p>
+  return html(page('有効化したパソコン', `${note}<p>${esc(list.length)} / ${esc(max)} 台。コードは製品のライセンス画面の「このパソコンのコード」の最初と最後の文字です。</p>
 ${list.length ? `<table><tr><th>パソコンのコード</th><th>有効化した日</th><th></th></tr>${rows}</table>` : '<p>まだどのパソコンでも有効化されていません。</p>'}
 <p>解除できるのは 1 年に ${esc(Number(env.MAX_DEACTIVATIONS ?? 3))} 回まで（あと ${esc(left)} 回）。それより多く必要なときはお問い合わせください。解除したパソコンでは、ライセンスファイルを消してください（ライセンスの規約）。</p>`));
 }
@@ -238,20 +239,38 @@ async function latest(env, deps) {
   const text = await signUpdateInfo(await deps.privateKey(), { keyId: Number(env.LICENSE_KEY_ID ?? 1), version: r.version, date: r.date });
   return new Response(text, { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...CORS } });
 }
-async function downloadList(request, url, env, deps) {
-  let body;
-  try { body = JSON.parse(await readBody(request, 4096)); } catch { return api({ error: 'not json', code: 'input' }, 400); }
-  const f = await licenceFor(body?.key, undefined, deps);
-  if (!f.licence) return api({ error: f.error, code: f.code }, f.status);
-  if (f.licence.refunded) return api({ error: 'this licence was refunded', code: 'refunded' }, 403);
+// the installers are SW AUDIO's: a key for another app of the server (INTEGRATION.md) does not open them
+const forSwAudio = (products) => products.split(',').some((p) => ['all', 'studio', 'live'].includes(p) || /^[a-z]{2}[0-9]{2}$/.test(p));
+async function downloads(key, url, env, deps) {
+  const f = await licenceFor(key, undefined, deps);
+  if (!f.licence) return f;
+  if (f.licence.refunded) return { error: 'this licence was refunded', code: 'refunded', status: 403 };
+  if (!forSwAudio(f.licence.products)) return { error: 'this licence is for another product', code: 'product', status: 403 };
   const r = await latestRelease(deps);
-  if (!r) return api({ error: 'nothing published yet', code: 'none' }, 404);
+  if (!r) return { error: 'nothing published yet', code: 'none', status: 404 };
   const expires = String(deps.now() + DOWNLOAD_SECONDS);
   const files = await Promise.all(r.files.map(async (x) => {
     const path = `/download/${r.version}/${x.name}`;
     return { ...x, url: `${url.origin}${path}?e=${expires}&s=${await downloadSignature(env.LICENSE_KEY_SECRET, path, expires)}` };
   }));
-  return api({ version: r.version, date: r.date, files });
+  return { version: r.version, date: r.date, files };
+}
+const DOWNLOAD_FORM = '<form method="post" action="/download"><p><input name="key" size="34" placeholder="SWL-XXXXX-XXXXX-XXXXX-XXXXX" required> <button>ダウンロードを見る</button></p></form>';
+function downloadFormPage() { return html(page('ダウンロード', `<p>ライセンスキーを入れると、SW AUDIO の最新バージョンをダウンロードできます。</p>${DOWNLOAD_FORM}`)); }
+async function downloadForm(request, url, env, deps) {
+  let form;
+  try { form = new URLSearchParams(await readBody(request, 4096)); } catch { return html(page('ダウンロード', '<p>入力が長すぎます。</p>'), 413); }
+  const r = await downloads(form.get('key'), url, env, deps);
+  const why = { input: 'ライセンスキーを入れてください。', not_found: 'このライセンスキーは見つかりません。', refunded: 'このライセンスは返金済みです。', product: 'このライセンスは SW AUDIO 用ではありません。', none: 'まだ公開されたバージョンがありません。' };
+  if (r.error) return html(page('ダウンロード', `<p class="err">${esc(why[r.code])}</p>${DOWNLOAD_FORM}`), r.status);
+  const rows = r.files.map((x) => `<tr><td>${esc(x.platform)}</td><td><a href="${esc(x.url)}">${esc(x.name)}</a></td><td>${esc((x.size / 1048576).toFixed(1))} MB</td></tr>`).join('');
+  return html(page('ダウンロード', `<p>バージョン ${esc(r.version)}（${esc(r.date)}）。リンクは 1 時間使えます。</p><table><tr><th>対象</th><th>ファイル</th><th>大きさ</th></tr>${rows}</table>`));
+}
+async function downloadList(request, url, env, deps) {
+  let body;
+  try { body = JSON.parse(await readBody(request, 4096)); } catch { return api({ error: 'not json', code: 'input' }, 400); }
+  const r = await downloads(body?.key, url, env, deps);
+  return r.error ? api({ error: r.error, code: r.code }, r.status) : api(r);
 }
 async function download(request, url, env, deps) {
   if (!(await validDownload(env.LICENSE_KEY_SECRET, url.pathname, url.searchParams.get('e') ?? '', url.searchParams.get('s') ?? '', deps.now()))) return json({ error: 'this link has ended: get a new one' }, 403);
@@ -279,6 +298,8 @@ export async function handle(request, env, deps) {
     if (route === 'GET /api/latest') return await latest(env, deps);
     if (route === 'POST /api/download') return await downloadList(request, url, env, deps);
     if (request.method === 'GET' && url.pathname.startsWith('/download/')) return await download(request, url, env, deps);
+    if (route === 'GET /download') return downloadFormPage();
+    if (route === 'POST /download') return await downloadForm(request, url, env, deps);
     if (route === 'GET /activate') return activateFormPage(env);
     if (route === 'POST /activate') return await activateForm(request, env, deps);
     if (route === 'GET /manage') return manageFormPage();

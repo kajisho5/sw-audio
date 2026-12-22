@@ -317,6 +317,43 @@ test('downloads: only with a licence key that was not refunded; the links end af
   assert.equal((await s.list(s.key)).status, 403);
 });
 
+test('the download page the plug-ins open: a key gives the links; a refunded key or one for another app does not', async () => {
+  const s = await releaseSetup();
+  const form = async (key) => { const r = await handle(new Request('https://licence.example/download', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ key }).toString() }), s.env, s.deps); return { status: r.status, text: await r.text() }; };
+  const empty = await s.get('/download');
+  assert.equal(empty.status, 200);
+  assert.match(await empty.text(), /<form method="post" action="\/download">/);
+  const good = await form(s.key);
+  assert.equal(good.status, 200);
+  assert.match(good.text, /1\.2\.0（2026-12-22）/);
+  const link = /href="(https:\/\/licence\.example\/download\/1\.2\.0\/SW-AUDIO-1\.2\.0\.dmg[^"]*)"/.exec(good.text);
+  assert.ok(link);
+  assert.equal((await s.get(link[1].replaceAll('&amp;', '&'))).status, 200);
+  assert.ok(!good.text.includes(s.key));
+  assert.equal((await form('<script>alert(1)</script>')).status, 400);
+  assert.equal((await form('SWL-00000-00000-00000-00000')).status, 404);
+  const l = await s.store.licenseBySession('cs_test_release001'), products = l.products;
+  l.products = 'sample-app';
+  assert.equal((await form(s.key)).status, 403);
+  assert.equal((await s.list(s.key)).body.code, 'product');
+  for (const p of ['sample-app,eq01', 'live', 'all']) { l.products = p; assert.equal((await form(s.key)).status, 200, p); }
+  l.products = products;
+  s.deps.files = new MemoryFiles({});
+  assert.equal((await form(s.key)).status, 404);
+  s.deps.files = null;
+  await s.store.markRefunded('pi_cs_test_release001');
+  assert.equal((await form(s.key)).status, 403);
+});
+
+test('the form for a computer without the internet takes the code as the screen shows it (in groups)', async () => {
+  const s = await releaseSetup(), code = '0a1b2c3d'.repeat(8);
+  const r = await handle(new Request('https://licence.example/activate', { method: 'POST', body: new URLSearchParams({ key: s.key, machine: ` ${code.toUpperCase().replace(/(.{8})/g, '$1 ')}` }).toString() }), s.env, s.deps);
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), new RegExp(`\nmachine=${code}\n`));
+  const pattern = /name="machine"[^>]* pattern="([^"]+)"/.exec(await (await s.get('/activate')).text())[1];
+  for (const [text, good] of [[code, true], [code.replace(/(.{8})/g, '$1 '), true], [code.slice(1), false], [code + '0', false]]) assert.equal(new RegExp(`^(?:${pattern})$`, 'v').test(text), good, text);
+});
+
 test('a broken-off download goes on where it stopped (one byte range)', async () => {
   const s = await releaseSetup();
   const u = (await s.list(s.key)).body.files[0].url;

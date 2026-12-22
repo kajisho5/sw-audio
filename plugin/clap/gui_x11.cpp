@@ -2,6 +2,7 @@
 // This side starts it, sends it the page and the scripts, and hands the page's messages to the plug-in. No toolkit is loaded into the host. The protocol: gui_x11_proto.hpp.
 // Without the helper next to the plug-in (or in one of the fixed places), platformApi() is null and the host shows its own parameter list, as before.
 #include "gui_view.hpp"
+#include "gui_open_linux.hpp"
 #include "gui_x11_proto.hpp"
 #include <atomic>
 #include <cerrno>

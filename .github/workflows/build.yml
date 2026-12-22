@@ -91,6 +91,8 @@ jobs:
           # Playwright's library with the Chrome that the runner already has (no browser download)
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" PW_CHANNEL=chrome node tests/ui/browser.test.js
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" PW_CHANNEL=chrome node tests/ui/licence.test.js
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" PW_CHANNEL=chrome node tests/ui/screens.test.js
 
       - name: Host smoke test (Linux)
         if: matrix.shard == 0 && runner.os == 'Linux'

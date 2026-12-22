@@ -718,7 +718,9 @@ def build(code, report):
             continue
         nbt += 1
         n = norm(t)
-        al = alias.get('btn:' + n)
+        al = alias.get('btn:' + t, alias.get('btn:' + n))   # the text as it is printed first (DY01: '+8' is a meter button, '8' a ratio)
+        if isinstance(al, dict) and al.get('screen'):   # {"screen": true}: a setting of the screen only, wired in displays.js
+            nbb += 1; continue
         if isinstance(al, dict) and al.get('toggle'):   # {"toggle": "Key HPF"}: a button that flips a 2-step parameter
             tp = next((p for p in params if p['name'] == al['toggle']), None)
             if tp is not None:
@@ -746,6 +748,8 @@ def build(code, report):
             nbb += 1; continue
         if n in names and len(names[n]) == 1:
             b['data-p'] = str(names[n][0]); b['data-toggle'] = '1'; nbb += 1; continue
+        if t == '100%':   # the zoom chip (mark_inert binds it), not an option that happens to be 100 (EQ06's Low Hz)
+            continue
         if n in opts and len(opts[n]) == 1:
             b['data-p'] = str(opts[n][0][0]); b['data-v'] = str(opts[n][0][1]); nbb += 1; continue
         if groups and not b.get('data-band'):

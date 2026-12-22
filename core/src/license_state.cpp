@@ -58,12 +58,13 @@ Verdict evaluate(const std::string& folder, const PublicKey* keys, size_t numKey
         if (s == Status::Valid) {
             v.licensed = true;
             v.status = s;
+            v.license = l;
             v.detail = "licence " + l.id + " (";
             for (size_t i = 0; i < l.products.size(); ++i) v.detail += (i ? ", " : "") + l.products[i];
             v.detail += ")";
             return v;
         }
-        if (rank(s) > best) { best = rank(s); v.status = s; v.detail = std::string(statusText(s)) + ": " + presetfile::pathOf(f).filename().u8string(); }
+        if (rank(s) > best) { best = rank(s); v.status = s; v.license = l; v.detail = std::string(statusText(s)) + ": " + presetfile::pathOf(f).filename().u8string(); }
     }
     if (best < 0) v.detail = "no readable licence file in " + folder;
     return v;

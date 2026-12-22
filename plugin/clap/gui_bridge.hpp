@@ -137,6 +137,10 @@ inline bool parseMessage(const std::string& m, Message& out) {
 template <class F, class = void> struct HasLinkList : std::false_type {};
 template <class F> struct HasLinkList<F, std::void_t<decltype(std::declval<F&>().linkListScript())>> : std::true_type {};
 
+// optional on the facade F: bool licenceCall(name, args, std::string& script) -> true when the message was one of the licence and update screen's (gui_license.hpp)
+template <class F, class = void> struct HasLicence : std::false_type {};
+template <class F> struct HasLicence<F, std::void_t<decltype(std::declval<F&>().licenceCall(std::string(), std::string(), std::declval<std::string&>()))>> : std::true_type {};
+
 // A window's session: messages in, a script (or nothing) out. F provides numParams(), plain(i), begin(i), set(i, v), end(i), latencyMs(), cpu(), meter(k) (dBFS: in L, in R, out L, out R), spectrum(double* kSpecBands dB), numReadouts(), readout(i), stereo(double* 1 + 2 * kGonioPts), link(double* 1 + kSpecBands) -> how many values (SW Link: peers, then the others' spectrum), call(name, args).
 template <class F>
 class Session {
@@ -153,6 +157,7 @@ public:
             case 'c':
                 if (x.name.rfind("preset", 0) == 0) return presetCall(x.name, x.args);
                 if (x.name == "linklist") { if constexpr (HasLinkList<F>::value) return f_.linkListScript(); else return ""; }   // the other SW AUDIO instances in this host, for the chooser of a SW Link source
+                if constexpr (HasLicence<F>::value) { std::string script; if (f_.licenceCall(x.name, x.args, script)) return script; }
                 f_.call(x.name, x.args); break;
             case 'p': case 'r': return snapshot();
             default: break;
