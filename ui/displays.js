@@ -24,15 +24,15 @@
 
   // the DY08 drawing: transfer curve (left square), level history and gain-reduction history (right)
   function compressorDisplay(box, ctx, names) {
-    const disp = box.querySelector('.disp'); if (!disp) return null;
-    const svg = disp.querySelector('svg'); if (!svg) return null;
+    const svg = svgOf(box); if (!svg) return null;                        // (MS06: the first .disp is the frame of the chain, without a drawing)
     const paths = svg.querySelectorAll(':scope > path'), dot = svg.querySelector(':scope > circle');
     const hist = svg.querySelector(':scope > svg');
     if (paths.length < 1 || !dot || !hist) return null;                    // DY08 draws the curve twice (glow + line), MS06 once
     const hp = hist.querySelectorAll(':scope > path');                    // level (up), level (down), gain reduction
     if (hp.length < 3) return null;
-    const X0 = 14, X1 = 216, Y0 = 216, Y1 = 14, LO = -60, HI = 0;         // the square: input and output -60 .. 0 dB
-    const W = 692, H = 230, N = 36, dx = W / (N - 1);
+    const sq = svg.querySelector(':scope > rect'), num = k => +sq.getAttribute(k), [, , W, H] = vbOf(hist);   // DY08: a 202 px square and a 692 x 230 history; MS06: 142 px and 160 x 170
+    const X0 = num('x'), X1 = X0 + num('width'), Y1 = num('y'), Y0 = Y1 + num('height'), LO = -60, HI = 0;   // the square: input and output -60 .. 0 dB
+    const N = 36, dx = W / (N - 1);
     const lvl = Ring(N, -90), gr = Ring(N, 0);
     const px = d => X0 + (clamp(d, LO, HI) - LO) / (HI - LO) * (X1 - X0), py = d => Y0 - (clamp(d, LO, HI) - LO) / (HI - LO) * (Y0 - Y1);
     let tick = 0;
@@ -82,7 +82,8 @@
     let label = null;
     if (mb.length >= 3) {
       const on = mb.find(b => b.classList.contains('on')); label = on ? on.textContent.trim().toUpperCase() : 'GR';
-      mb.forEach(b => b.addEventListener('click', () => { mb.forEach(x => x.classList.toggle('on', x === b)); label = b.textContent.trim().toUpperCase(); }));
+      const light = () => mb.forEach(x => { const l = x.parentElement.querySelector(':scope > .led'); if (l) l.classList.toggle('off', !x.classList.contains('on')); }); light();
+      mb.forEach(b => b.addEventListener('click', () => { mb.forEach(x => x.classList.toggle('on', x === b)); light(); label = b.textContent.trim().toUpperCase(); }));
     }
     const REF = { '+4': 15, '+8': 11, '+10': 9 };
     return {
@@ -175,14 +176,14 @@
     const accent = (kids.filter(e => e.tagName === 'path' && e.getAttribute('fill') === 'none' && !/^#fff/i.test(e.getAttribute('stroke') || '')).pop() || {}).getAttribute && kids.filter(e => e.tagName === 'path' && e.getAttribute('fill') === 'none' && !/^#fff/i.test(e.getAttribute('stroke') || '')).pop().getAttribute('stroke');
     if (!accent) return null;
     const curve = kids.filter(e => e.tagName === 'path' && (e.getAttribute('stroke') === accent || e.getAttribute('fill') === accent));
-    const area = curve.find(e => e.getAttribute('fill') === accent), line = curve.find(e => e.getAttribute('fill') === 'none' && +e.getAttribute('stroke-width') < 4), glow = curve.find(e => e.getAttribute('fill') === 'none' && +e.getAttribute('stroke-width') >= 4) || line;
+    const area = curve.find(e => e.getAttribute('fill') === accent), dash = curve.find(e => e.getAttribute('stroke-dasharray')), line = curve.find(e => e.getAttribute('fill') === 'none' && e !== dash && +e.getAttribute('stroke-width') < 4), glow = curve.find(e => e.getAttribute('fill') === 'none' && +e.getAttribute('stroke-width') >= 4) || line;
     if (!area || !line) return null;
     for (let n = curve[curve.length - 1].nextElementSibling; n && !isAxis(n);) { const nx = n.nextElementSibling; n.remove(); n = nx; }
     // the bands: every 'On' starts one; Type, Freq, Gain, Q follow
     const bands = []; let cur = null;
     ctx.params.forEach(q => {
       if (q.name === 'On') { cur = { on: q.i }; bands.push(cur); }
-      else if (cur && /^(Type|Freq|Gain|Q|Slope)$/.test(q.name) && cur[q.name] === undefined) cur[q.name] = q.i;
+      else if (cur && /^(Type|Freq|Gain|Q|Slope|Range)$/.test(q.name) && cur[q.name] === undefined) cur[q.name] = q.i;
     });
     if (!bands.length) {                                                      // names with a band number and no On (LV13: Band 1 Type, Band 1 Freq ...): every band is always on
       const by = {}; ctx.params.forEach(q => { const m = /^Band (\d+) (Type|Freq|Gain|Q)$/.exec(q.name); if (m) { (by[m[1]] = by[m[1]] || { on: -1 })[m[2]] = q.i; } });
@@ -230,14 +231,15 @@
     return {
       fx, bands, svg,   // for what is drawn over the graph (EQ02's resonance marks)
       update() {
-        const act = bands.filter(isOn).map(b => ({ type: typeOf(b), f: ctx.get(b.Freq), g: ctx.get(b.Gain), q: ctx.get(b.Q) || 1, slope: b.Slope !== undefined ? ctx.get(b.Slope) : 12 }));
-        const key = act.map(a => a.type + a.f + a.g + a.q + a.slope).join('|'); if (key === last) { return; } last = key;
-        let d = '';
+        const act = bands.filter(isOn).map(b => ({ type: typeOf(b), f: ctx.get(b.Freq), g: ctx.get(b.Gain), q: ctx.get(b.Q) || 1, slope: b.Slope !== undefined ? ctx.get(b.Slope) : 12, rg: dash && b.Range !== undefined ? ctx.get(b.Range) : 0 }));
+        const key = act.map(a => a.type + a.f + '/' + a.g + '/' + a.q + '/' + a.slope + '/' + a.rg).join('|'); if (key === last) { return; } last = key;
+        const trace = full => { let d = '';
         for (let i = 0; i <= 200; i++) {
           const f = xf(X0 + (X1 - X0) * i / 200); let db = 0;
-          act.forEach(a => { const stages = (a.type === 'lowcut' || a.type === 'highcut') ? Math.max(1, Math.round((a.slope || 12) / 12)) : 1; for (let s = 0; s < stages; s++) db += biquadMag(a.type, a.f, a.g, a.type === 'lowcut' || a.type === 'highcut' ? 0.707 : a.q, f); });
+          act.forEach(a => { const stages = (a.type === 'lowcut' || a.type === 'highcut') ? Math.max(1, Math.round((a.slope || 12) / 12)) : 1; for (let s = 0; s < stages; s++) db += biquadMag(a.type, a.f, a.g + full * a.rg, a.type === 'lowcut' || a.type === 'highcut' ? 0.707 : a.q, f); });
           d += (i ? ' L' : 'M') + (X0 + (X1 - X0) * i / 200).toFixed(1) + ' ' + gy(Math.max(-DB * 1.3, Math.min(DB * 1.3, db))).toFixed(1);
-        }
+        } return d; }, d = trace(0);
+        if (dash) dash.setAttribute('d', trace(1));                          // EQ07: where the curve goes when every band has moved by its whole Range
         line.setAttribute('d', d); glow.setAttribute('d', d); area.setAttribute('d', d + ' L' + X1 + ' ' + YC + ' L' + X0 + ' ' + YC + ' Z');
         bands.forEach((b, k) => { const on = isOn(b), x = fx(Math.min(FMAX, Math.max(FMIN, ctx.get(b.Freq)))), y = gy(Math.max(-DB, Math.min(DB, ctx.get(b.Gain)))); const ds = dots[k];
           ds.c.style.display = ds.t.style.display = on ? '' : 'none'; ds.c.setAttribute('cx', x.toFixed(1)); ds.c.setAttribute('cy', y.toFixed(1)); ds.t.setAttribute('x', x.toFixed(1)); ds.t.setAttribute('y', (y + 3.5).toFixed(1)); });
@@ -251,7 +253,7 @@
     const editIdx = +tracks[0].dataset.edit, side = () => { const e = editIdx >= 0 ? Math.round(ctx.get(editIdx)) : 0; return e === 1 ? 'r' : 'l'; };   // 0 Left, 1 Right, 2 Both
     const idx = (t, which) => +(which === 'r' ? t.dataset.faderR : t.dataset.fader), q = i => ctx.params.find(x => x.i === i);
     const targets = t => (editIdx >= 0 && Math.round(ctx.get(editIdx)) === 2) ? [idx(t, 'l'), idx(t, 'r')] : [idx(t, side())];
-    const cap = t => t.children[2];
+    const cap = t => t.children[2], sm = Smooth(), rta = ctx.params.find(x => x.name === 'RTA overlay');
     const val = (t, e) => { const r = t.getBoundingClientRect(), x = Math.min(1, Math.max(0, 1 - (e.clientY - r.top - 5) / (r.height - 10))); return x; };
     tracks.forEach(t => {
       let drag = false;
@@ -263,7 +265,9 @@
       t.addEventListener('dblclick', () => targets(t).forEach(i => { ctx.begin(i); ctx.set(i, q(i).p.def); ctx.end(i); }));
     });
     let last = '';
-    return { update() {
+    return { update(info) {
+      const sp = info && info.spectrum;                                        // the bars behind the faders: the measured spectrum in the same thirds of an octave (the design had fixed ones)
+      if (sp) { const a = sm.feed(sp), on = !rta || ctx.get(rta.i) > 0.5; tracks.forEach((t, k) => { const h = (on ? specDb(thirdOf(a, k), -80) * 100 : 0).toFixed(0) + '%', b = t.children[1]; if (b.style.height !== h) b.style.height = h; }); }
       const sd = side(), key = tracks.map(t => ctx.get(idx(t, sd))).join(',') + sd; if (key === last) return; last = key;
       tracks.forEach(t => { const m = q(idx(t, sd)), x = m.c.norm(ctx.get(m.i)); cap(t).style.top = 'calc((100% - 10px) * ' + (1 - x).toFixed(4) + ')'; });
     } };
@@ -359,7 +363,7 @@
 
 
   // ======== displays drawn from the parameters only (and the measured level where noted) ========
-  const svgOf = box => { const d = box.querySelector('.disp'); return d && d.querySelector('svg'); };
+  const svgOf = box => box.querySelector('.disp svg') || box.querySelector('.win svg');   // .disp: the wide graph of a module; .win: the small window of a rack unit
   const vbOf = svg => (svg.getAttribute('viewBox') || svg.getAttribute('viewbox') || '0 0 100 100').split(/\s+/).map(Number);
   const mkEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 
@@ -703,6 +707,10 @@
   }
 
   // 31 third-octave bars with peak holds (LV20)
+  const thirdOf = (a, k) => {
+    const f0 = 20 * Math.pow(10, (k - 0.5) / 10), f1 = 20 * Math.pow(10, (k + 0.5) / 10), b0 = Math.max(0, Math.floor(Math.log(f0 / 20) / Math.log(1000) * 64)), b1 = Math.min(63, Math.max(b0, Math.ceil(Math.log(f1 / 20) / Math.log(1000) * 64) - 1));
+    let v = -120; for (let b = b0; b <= b1; b++) v = Math.max(v, a[b]); return v;
+  };
   function spectrumBars(box, ctx) {
     const svg = svgOf(box); if (!svg) return null;
     const rs = [...svg.querySelectorAll(':scope > rect')], bars = rs.filter(r => +r.getAttribute('height') > 4), ticks = rs.filter(r => +r.getAttribute('height') <= 4);
@@ -713,31 +721,13 @@
     return { update(info) {
       const sp = info && info.spectrum; if (!sp) return; const a = sm.feed(sp);
       for (let k = 0; k < 31; k++) {                                          // third-octave k covers 20 * 10^((k-0.5)/10) .. 20 * 10^((k+0.5)/10); our band b spans 20 * 1000^(b/64)
-        const f0 = 20 * Math.pow(10, (k - 0.5) / 10), f1 = 20 * Math.pow(10, (k + 0.5) / 10), b0 = Math.max(0, Math.floor(Math.log(f0 / 20) / Math.log(1000) * 64)), b1 = Math.min(63, Math.max(b0, Math.ceil(Math.log(f1 / 20) / Math.log(1000) * 64) - 1));
-        let v = -120; for (let b = b0; b <= b1; b++) v = Math.max(v, a[b]);
-        const x = specDb(v, -80), h = Math.max(1, x * full); bars[k].setAttribute('y', (base - h).toFixed(1)); bars[k].setAttribute('height', h.toFixed(1));
+        const x = specDb(thirdOf(a, k), -80), h = Math.max(1, x * full); bars[k].setAttribute('y', (base - h).toFixed(1)); bars[k].setAttribute('height', h.toFixed(1));
         hold[k] = Math.max(x, hold[k] - 0.012); if (ticks[k]) ticks[k].setAttribute('y', (base - hold[k] * full - th).toFixed(1));
       }
     } };
   }
 
   // a grid of cells lit up to the level of each column (MT03, RS04, RS07): columns = frequency, rows = level; the design's cell colours are kept
-  function spectrumCells(box, ctx) {
-    const svg = svgOf(box); if (!svg) return null;
-    const cells = [...svg.querySelectorAll(':scope > rect')].filter(r => r.getAttribute('fill') !== 'none' && !r.getAttribute('stroke'));
-    if (cells.length < 100) return null;
-    const xs = [...new Set(cells.map(r => r.getAttribute('x')))].sort((a, b) => a - b), ys = [...new Set(cells.map(r => r.getAttribute('y')))].sort((a, b) => a - b);
-    if (xs.length * ys.length !== cells.length) return null;
-    const grid = xs.map(() => new Array(ys.length)); cells.forEach(r => { grid[xs.indexOf(r.getAttribute('x'))][ys.indexOf(r.getAttribute('y'))] = { e: r, o: r.getAttribute('fill-opacity') || r.style.opacity || '1' }; });
-    const C = xs.length, R = ys.length, sm = Smooth(), lit = grid.map(c => c.map(() => true));
-    return { update(info) {
-      const sp = info && info.spectrum; if (!sp) return; const a = sm.feed(sp);
-      for (let j = 0; j < C; j++) {
-        const b0 = Math.floor(j * 64 / C), b1 = Math.max(b0, Math.floor((j + 1) * 64 / C) - 1); let v = -120; for (let b = b0; b <= b1; b++) v = Math.max(v, a[b]);
-        for (let r = 0; r < R; r++) { const rowDb = -80 + (R - 1 - r) / (R - 1) * 80, on = v >= rowDb; if (on !== lit[j][r]) { lit[j][r] = on; const c = grid[j][r]; c.e.setAttribute('fill-opacity', on ? c.o : '0.04'); } }
-      }
-    } };
-  }
 
 
   // ======== values the core measures (info.readouts: the product's `readouts` trait) ========
@@ -815,7 +805,7 @@
   // ---- stereo scope (MT04, ST01, UT02, LV26): the dots are 160 recent output samples (L, R) on the diamond: up = both channels together, sideways = difference.
   // info.stereo = [correlation of the last 2048 samples, L0, R0, L1, R1, ...]; MT04's correlation bar follows the correlation.
   function stereoScope(box, ctx) {
-    const svgs = [...box.querySelectorAll('.disp svg')], svg = svgs.find(v => v.querySelectorAll(':scope > circle').length >= 100); if (!svg) return null;
+    const svgs = [...box.querySelectorAll('.disp svg, .win svg')], svg = svgs.find(v => v.querySelectorAll(':scope > circle').length >= 100); if (!svg) return null;
     const dots = [...svg.querySelectorAll(':scope > circle')], dia = svg.querySelector(':scope > path');
     const nums = (dia.getAttribute('d') || '').match(/-?\d+(\.\d+)?/g).map(Number);   // M cx cy-h  L cx+h cy ...
     const cx = nums[0], cy = nums[3], h = nums[2] - nums[0];
@@ -1594,7 +1584,7 @@
     return { update() {
       const d = ctx.value('Delay'); if (!Number.isFinite(d) || d === last) return; last = d;
       const dx = SPAN * Math.log10(1 + d) / Math.log10(501), tr = 'translate(' + (X0 + dx - CX2).toFixed(1) + ' 0)';
-      glow.setAttribute('transform', tr); line.setAttribute('transform', tr); if (tSecond) tSecond.setAttribute('transform', tr);
+      glow.setAttribute('transform', tr); line.setAttribute('transform', tr); if (tSecond) tSecond.setAttribute('x', (X0 + Math.max(dx, 84)).toFixed(1));   // (a short delay: the name stays beside "Main PA")
       br.setAttribute('x2', (X0 + dx).toFixed(1)); if (tMs) { tMs.setAttribute('x', (X0 + dx / 2).toFixed(1)); tMs.textContent = (d < 10 ? d.toFixed(2) : d < 100 ? d.toFixed(1) : String(Math.round(d))) + ' ms'; }
       br.style.display = d > 0.005 ? '' : 'none'; if (tMs) tMs.style.display = d > 0.005 ? '' : 'none';
     } };
@@ -2096,14 +2086,204 @@
   const lufs = v => (v > -150 ? v.toFixed(1) : '—');
   const combine = (...ds) => { const l = ds.filter(Boolean); return l.length ? { update(i) { l.forEach(d => d.update && d.update(i)); }, destroy() { l.forEach(d => d.destroy && d.destroy()); } } : null; };
 
+  // ---- spectrogram (MT03, RS04, RS07): the design's cells are time (left to right) x frequency (up). Each step moves the picture one column to the left and writes the measured spectrum on the right.
+  // The design leaves out the quiet cells: the grid is completed here. Its white boxes (an example of found events: no position is published) are removed.
+  // cfg names the parameters that shape the picture (MT03: Scale, Scroll, Floor, Contrast, Palette); without them 10 s, -90 dB and a log axis.
+  function spectrogram(box, ctx, cfg) {
+    const svg = svgOf(box); if (!svg) return null; cfg = cfg || {};
+    const rects = [...svg.querySelectorAll(':scope > rect')], cells = rects.filter(r => r.getAttribute('fill') !== 'none' && !r.getAttribute('stroke')); if (cells.length < 100) return null;
+    rects.filter(r => !cells.includes(r)).forEach(r => r.remove());
+    const uniq = k => [...new Set(cells.map(r => r.getAttribute(k)))].sort((a, b) => a - b), xs = uniq('x'), [, , , H] = vbOf(svg), h = +cells[0].getAttribute('height'), w = cells[0].getAttribute('width');
+    const R = Math.round(H / Math.min(...uniq('y').map((y, i, a) => (i ? y - a[i - 1] : H)).filter(d => d > 1))), C = xs.length, color = cells[0].getAttribute('fill'), first = svg.querySelector(':scope > :not(rect)');
+    cells.forEach(r => r.remove());
+    const grid = xs.map(x => Array.from({ length: R }, (_, r) => { const e = mkEl('rect', { x, y: (H / R * r).toFixed(1), width: w, height: h, fill: color, 'fill-opacity': '0.03' }); svg.insertBefore(e, first); return e; }));
+    const mel = f => 2595 * Math.log10(1 + f / 700), unmel = m => 700 * (Math.pow(10, m / 2595) - 1), val = (n, d) => { const v = n && ctx.value(n); return Number.isFinite(v) ? v : d; };
+    const freq = (scale, u) => (scale === 0 ? 20 + u * 19980 : scale === 2 ? unmel(mel(20) + u * (mel(20000) - mel(20))) : 20 * Math.pow(1000, u));
+    const hist = Ring(C, null), sm = Smooth(); let next = 0;
+    return { update(info) {
+      const sp = info && info.spectrum; if (!sp) return; const a = sm.feed(sp), now = performance.now(); if (now < next) return;
+      next = Math.max(next, now - 200) + val(cfg.scroll, 10) * 1000 / C; hist.push(a.slice());
+      const floor = val(cfg.floor, -90), scale = val(cfg.scale, 1), gam = [1.5, 1, 0.7][val(cfg.contrast, 1)], heat = val(cfg.palette, 0) > 0.5;
+      const rows = Array.from({ length: R }, (_, r) => { const lo = freq(scale, 1 - (r + 1) / R), hi = freq(scale, 1 - r / R), b = f => Math.floor(Math.log(f / 20) / Math.log(1000) * 64); return [clamp(b(lo), 0, 63), clamp(b(hi) - 1, 0, 63)]; });
+      hist.a.forEach((col, c) => grid[c].forEach((e, r) => {
+        let v = -200; if (col) for (let b = rows[r][0]; b <= Math.max(rows[r][0], rows[r][1]); b++) v = Math.max(v, col[b]);
+        const u = Math.pow(clamp((v - floor) / -floor, 0, 1), gam); e.setAttribute('fill-opacity', (0.03 + 0.92 * u).toFixed(2)); e.setAttribute('fill', heat ? 'hsl(' + Math.round(8 + 44 * u) + ' 90% ' + Math.round(34 + 40 * u) + '%)' : color);
+      }));
+    } };
+  }
+
+  // ======== the small windows of the rack units (246 x 56): the design drew one example for each; here they are drawn from the parameters (the same formulas as the cores) or from the measured signal ========
+  const rackParts = svg => { const ps = [...svg.querySelectorAll(':scope > path')], sw = e => +e.getAttribute('stroke-width'); return { area: ps.find(e => e.getAttribute('fill') !== 'none'), glow: ps.find(e => e.getAttribute('fill') === 'none' && sw(e) >= 5), line: ps.find(e => e.getAttribute('fill') === 'none' && sw(e) < 5) }; };
+  const put = (parts, d) => { [parts.glow, parts.line].forEach(p => p && p.setAttribute('d', d)); };
+  const curveOf = (n, W, f) => { let d = ''; for (let i = 0; i <= n; i++) d += (i ? ' L' : 'M') + (i / n * W).toFixed(1) + ' ' + f(i / n).toFixed(1); return d; };
+  const keyed = f => { let last = null; return (...a) => { const k = JSON.stringify(a); if (k === last) return; last = k; f(...a); }; };   // redraw only when a value has changed
+  const valuesOf = (ctx, names) => names.map(n => ctx.value(n));
+  const small = (svg, x, y, anchor, text) => { const t = mkEl('text', { x, y, 'text-anchor': anchor, fill: '#8e8e8e', 'font-size': 10, 'font-family': 'Barlow Condensed, sans-serif' }); t.textContent = text; svg.append(t); return t; };
+
+  // the tone curve, 20 Hz - 20 kHz (log), +-range dB. stages(...values) -> [[type, f, gain, q], ...] of the core
+  function rackEq(names, stages, range) {
+    return (box, ctx) => {
+      const svg = svgOf(box); if (!svg) return null; const p = rackParts(svg), dot = svg.querySelector(':scope > circle'), [, , W, H] = vbOf(svg), k = (H / 2 - 3) / (range || 18), N = 160; if (!p.line) return null;
+      const draw = keyed((...v) => {
+        const st = stages(...v), db = f => st.reduce((s, a) => s + (a[0] === 'hp1' ? -10 * Math.log10(1 + (a[1] / f) * (a[1] / f)) : biquadMag(a[0], a[1], a[2], a[3], f)), 0);
+        const y = f => clamp(H / 2 - db(f) * k, 1, H - 1), d = curveOf(N, W, u => y(20 * Math.pow(1000, u)));
+        put(p, d); if (p.area) p.area.setAttribute('d', d + ' L' + W + ' ' + H / 2 + ' L0 ' + H / 2 + ' Z');
+        if (dot) { const f = v[1]; dot.setAttribute('cx', (Math.log(f / 20) / Math.log(1000) * W).toFixed(1)); dot.setAttribute('cy', y(f).toFixed(1)); }   // EQ09: the pivot
+      });
+      return { update() { const v = valuesOf(ctx, names); if (v.every(Number.isFinite)) draw(...v); } };
+    };
+  }
+  const propQ = g => 0.4 + Math.max(0, Math.abs(g) - 2) * 0.11;                                  // EQ06, CS03
+  const hp18 = f => (f > 0 ? [['hp1', f], ['lowcut', f, 0, 1.0]] : []);                             // EQ04, EQ05, CS01: 18 dB/oct
+  const rackEqs = {
+    EQ03: rackEq(['Dip kHz', 'Dip', 'Peak kHz', 'Peak', 'Width'], (df, d, pf, g, q) => [['bell', df, -d, q], ['bell', pf, g, q]]),
+    EQ04: rackEq(['HPF', 'Low Hz', 'Low', 'Mid kHz', 'Mid', 'High kHz', 'High'], (h, lf, l, mf, m, hf, g) => [...hp18(h), ['lowshelf', lf, l, 1.0], ['bell', mf, m, 0.9], ['highshelf', hf, g, 0.707]]),
+    EQ05: rackEq(['HF Gain', 'HF Freq', 'HF Shape', 'HMF Gain', 'HMF Freq', 'HMF Q', 'LMF Gain', 'LMF Freq', 'LMF Q', 'LF Gain', 'LF Freq', 'LF Shape', 'HPF', 'LPF'], (hg, hf, hs, ag, af, aq, bg, bf, bq, lg, lf, ls, hp, lp) =>
+      [...hp18(hp), ...(lp > 0 ? [['highcut', lp, 0, 0.707]] : []), hs > 0.5 ? ['bell', hf, hg, 0.7] : ['highshelf', hf, hg, 0.707], ['bell', af, ag, aq], ['bell', bf, bg, bq], ls > 0.5 ? ['bell', lf, lg, 0.7] : ['lowshelf', lf, lg, 0.707]]),
+    EQ06: rackEq(['Low Hz', 'Low Gain', 'Mid kHz', 'Mid Gain', 'High kHz', 'High Gain', 'Shape'], (lf, l, mf, m, hf, h, s) => [s > 0.5 ? ['lowshelf', lf, l, 0.707] : ['bell', lf, l, propQ(l)], ['bell', mf, m, propQ(m)], s > 0.5 ? ['highshelf', hf, h, 0.707] : ['bell', hf, h, propQ(h)]]),
+    EQ09: rackEq(['Tilt', 'Pivot Hz', 'Low lift', 'Air'], (t, f, l, a) => [['lowshelf', f, -t, 0.5], ['highshelf', f, t, 0.5], ['lowshelf', 60, 0.6 * l, 0.707], ['highshelf', 12000, 0.6 * a, 0.707]], 12),
+    CS01: rackEq(['HPF', 'Low', 'Mid kHz', 'Mid', 'High'], (h, l, mf, m, g) => [...hp18(h), ['lowshelf', 60, l, 1.0], ['bell', mf, m, 0.9], ['highshelf', 12000, g, 0.707]]),
+    CS03: rackEq(['Low', 'Mid', 'High', 'Impedance'], (l, m, h, z) => [['lowshelf', 100, l, 0.707], ['bell', 1500, m, propQ(m)], ['highshelf', 10000, h, 0.707], ...(z > 0.5 ? [['highshelf', 8000, -2.5, 0.707]] : [])]),
+    VO07: rackEq(['HPF', 'Body', 'Presence', 'Air'], (h, b, p, a) => [['lowcut', h, 0, 0.707], ['bell', 200, b, 0.8], ['bell', 3000, p, 0.9], ['highshelf', 6500, a, 0.707]], 9),
+  };
+
+  // the level and gain reduction of the last seconds; at: which read-out is the gain reduction (dB, <= 0)
+  const rackHistory = at => (box, ctx) => { const h = grHistoryDisplay(box, ctx); return h && { update(info) { const r = info && info.readouts; if (r && r.length > at) h.update({ ...info, readouts: [r[at]] }); } }; };
+
+  // the reverb's tail: 60 dB over the decay, straight in dB, after the pre-delay. The design's early lines are an example (the core's reflections are not published): removed
+  const rackDecay = (seconds, pre) => (box, ctx) => {
+    const svg = svgOf(box); if (!svg) return null; const p = rackParts(svg), end = [...svg.querySelectorAll(':scope > text')].find(t => t.getAttribute('text-anchor') === 'end'); if (!p.line || !end) return null;
+    svg.querySelectorAll(':scope > line[stroke="#b7adff"]').forEach(l => l.remove()); const BASE = 38, TOP = 8, X0 = 8, X1 = 238;
+    const draw = keyed((s, d0) => {
+      const axis = [1, 2, 4, 6, 8].find(a => a >= d0 + s) || Math.ceil(d0 + s), x = t => (X0 + t / axis * (X1 - X0)).toFixed(1), d = 'M' + x(d0) + ' ' + BASE + ' L' + x(d0) + ' ' + TOP + ' L' + x(d0 + s) + ' ' + BASE;
+      put(p, d); if (p.area) p.area.setAttribute('d', d + ' Z'); end.textContent = axis + ' s';
+    });
+    return { update() { const s = seconds(ctx), d0 = pre ? ctx.value(pre) / 1000 : 0; if (Number.isFinite(s) && Number.isFinite(d0)) draw(s, d0); } };
+  };
+
+  // DL03: the echoes of one full-scale hit. The loop has a compander: a repeat is Feedback x 1.1 x sqrt(level) times the one before
+  function bbdDisplay(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; const r = [...svg.querySelectorAll(':scope > rect')], end = [...svg.querySelectorAll(':scope > text')].find(t => t.getAttribute('text-anchor') === 'end'); if (r.length < 7) return null;
+    const dry = r[0], FULL = +dry.getAttribute('height'), BASE = +dry.getAttribute('y') + FULL;
+    const draw = keyed((t, fb, sync) => {
+      let a = 1, n = 0; r.slice(1).forEach((e, k) => { if (k) a = Math.min(1, fb * 0.11 * a * Math.sqrt(a)); const on = a * FULL >= 0.5; if (on) n++; e.style.display = on ? '' : 'none'; e.setAttribute('height', (a * FULL).toFixed(1)); e.setAttribute('y', (BASE - a * FULL).toFixed(1)); });
+      if (end) end.textContent = (fb * 0.11 >= 1 ? 'Echoes go on' : n + (n > 1 ? ' echoes' : ' echo')) + (sync > 0.5 ? ', in time' : ', ' + Math.round(t) + ' ms apart');
+    });
+    return { update() { const v = valuesOf(ctx, ['Time', 'Feedback', 'Sync']); if (v.every(Number.isFinite)) draw(...v); } };
+  }
+
+  // n copies of the design's first line, so that as many are drawn as there are voices / springs
+  const lines = (svg, max) => { const ps = [...svg.querySelectorAll(':scope > path')]; while (ps.length < max) { const c = ps[0].cloneNode(true); ps[ps.length - 1].after(c); ps.push(c); } return ps; };
+  const showN = (ps, n, op) => ps.forEach((p, k) => { p.style.display = k < n ? '' : 'none'; p.setAttribute('stroke-opacity', (op || 0.9) * (1 - 0.5 * k / Math.max(1, n))); });
+
+  // the movement of the delay over a few seconds (MD01: a triangle, II is 1.6 x faster and deeper; SA07: the wow's two sines)
+  const wave = (names, sec, f) => (box, ctx) => {
+    const svg = svgOf(box); if (!svg) return null; const p = rackParts(svg), [, , W, H] = vbOf(svg); if (!p.line) return null; small(svg, W - 6, H - 5, 'end', sec + ' s');
+    const draw = keyed((...v) => put(p, curveOf(480, W, u => H / 2 - clamp(f(u * sec, ...v), -1, 1) * (H / 2 - 6)))); return { update() { const v = valuesOf(ctx, names); if (v.every(Number.isFinite)) draw(...v); } };
+  };
+  const tri = p => { p -= Math.floor(p); return p < 0.5 ? 4 * p - 1 : 3 - 4 * p; };
+  const chorusWave = wave(['Mode', 'Rate', 'Depth'], 4, (t, m, r, d) => { const a = 0.6 * tri(r * t), b = tri(1.6 * r * t + (m === 2 ? 0.25 : 0)); return d / 10 * (m === 0 ? a : m === 1 ? b : (a + b) / 2); });
+  const wowWave = wave(['Wow'], 4, (t, w) => w / 10 * (0.7 * Math.sin(2 * Math.PI * 0.62 * t) + 0.3 * Math.sin(2 * Math.PI * 1.37 * t)));
+
+  // MD07: every voice's delay, a slow and a 12 x faster sine, the voices evenly around the circle
+  function ensembleDisplay(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; const ps = lines(svg, 6), [, , W, H] = vbOf(svg), S = 2; small(svg, W - 6, H - 5, 'end', S + ' s');
+    const draw = keyed((n, rate, dep) => { const f = 0.15 * Math.pow(20, rate / 10); showN(ps, n); ps.slice(0, n).forEach((p, v) => p.setAttribute('d', curveOf(492, W, u => H / 2 - dep / 10 * (Math.sin(2 * Math.PI * (f * u * S + v / n)) + 0.25 * Math.sin(2 * Math.PI * (12 * f * u * S - v / n))) / 1.25 * (H / 2 - 5)))); });
+    return { update() { const v = valuesOf(ctx, ['Voices', 'Rate', 'Depth']); if (v.every(Number.isFinite)) draw(...v); } };
+  }
+  // VO04: one line per voice: where it starts = how late it is (Timing, up to 30 ms), how it moves = its pitch (Pitch var; the core's three sines per voice, in cents)
+  function doublerDisplay(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; const ps = lines(svg, 8), [, , W, H] = vbOf(svg), S = 4, T = 2 * Math.PI, frac = x => x - Math.floor(x);
+    const hz = (v, k) => 0.7 + 1.6 * frac((v + 1) * 0.6180339887 * (k + 1) + 0.3 * k), ph = (v, k) => T * frac((v + 3) * 0.5698402909 + 0.33 * k), slow = (v, k) => 0.575 + 0.425 * Math.sin(T * frac((v + 2) * 0.7548776662 + 0.21 * k));
+    const draw = keyed((n, timing, pv) => { showN(ps, n); ps.slice(0, n).forEach((p, v) => {
+      const w = [0, 1, 2].map(k => T * hz(v, k)), m = Math.sqrt(w.reduce((s, x) => s + x * x / 2, 0)), x0 = 6 + (0.5 + 3 * timing * (slow(v, 0) + slow(v, 1)) / 2) / 30.5 * 60, y0 = H * (v + 0.5) / n, span = W - 6 - x0; let d = '';
+      for (let i = 0; i <= 200; i++) { const t = i / 200 * S, c = 0.8 * pv * w.reduce((s, x, k) => s + x * Math.cos(x * t + ph(v, k)), 0) / m; d += (i ? ' L' : 'M') + (x0 + i / 200 * span).toFixed(1) + ' ' + clamp(y0 - c * 0.6, 1, H - 1).toFixed(1); } p.setAttribute('d', d); }); });
+    return { update() { const v = valuesOf(ctx, ['Voices', 'Timing', 'Pitch var']); if (v.every(Number.isFinite)) draw(...v); } };
+  }
+  // RV03: as many springs as are switched in
+  function springsDisplay(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; const ps = lines(svg, 3), H = vbOf(svg)[3], d0 = ps[0].getAttribute('d'), y0 = +/M\S+ (-?[\d.]+)/.exec(d0)[1]; ps.forEach(p => p.setAttribute('d', d0));
+    const draw = keyed(n => { showN(ps, n); ps.slice(0, n).forEach((p, k) => p.setAttribute('transform', 'translate(0 ' + (H * (n === 1 ? 0.5 : 0.2 + 0.6 * k / (n - 1)) - y0).toFixed(1) + ')')); });
+    return { update() { const n = Math.round(ctx.value('Springs')); if (Number.isFinite(n)) draw(n); } };
+  }
+  // MD03: the response at the centre of the sweep: Stages first-order all-passes with Feedback around them, added to the dry signal by Mix (+12 .. -36 dB)
+  function phaserDisplay(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; const p = rackParts(svg), [, , W, H] = vbOf(svg); if (!p.line) return null;
+    const draw = keyed((n, fb, fc, mix) => { const t = Math.tan(Math.PI * fc / FS), a = (t - 1) / (t + 1), m = mix / 100, g = 0.09 * fb;
+      put(p, curveOf(492, W, u => { const w = 2 * Math.PI * 20 * Math.pow(1000, u) / FS, th = n * (Math.atan2(-Math.sin(w), a + Math.cos(w)) - Math.atan2(-a * Math.sin(w), 1 + a * Math.cos(w)));   // the phase of n stages (their gain is 1)
+        const c = Math.cos(th), s = Math.sin(th), dr = 1 - g * c, di = -g * s, q = dr * dr + di * di, wr = (c * dr + s * di) / q, wi = (s * dr - c * di) / q, re = 1 - m + m * wr, im = m * wi;
+        return clamp(H * (12 - 10 * Math.log10(re * re + im * im + 1e-9)) / 48, 1, H - 1); })); });
+    return { update() { const v = valuesOf(ctx, ['Stages', 'Feedback', 'Center', 'Mix']); if (v.every(Number.isFinite)) draw(...v); } };
+  }
+  // SA03: the tube's curve for a full-scale signal (left: in -1 .. 1, out to its own peak) and what it makes of a sine (right). Moving bias at its full-scale value
+  function tubeDisplay(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; const ps = [...svg.querySelectorAll(':scope > path')], ln = [...svg.querySelectorAll(':scope > line')]; if (ps.length < 5) return null; if (ln.length > 1) ln[ln.length - 1].remove();
+    const TUBE = [[1, 0.3, 2], [0.8, 0.18, 2], [0.7, 0.08, 1.4]];
+    const draw = keyed((dr, bias, tube, moving) => { const [sc, b0, h] = TUBE[tube], g = Math.pow(10, dr * 2.4 * sc / 20), b = Math.min(clamp(bias * 2 * b0, 0, 0.9) + (moving > 0.5 ? 0.35 * Math.tanh(4) : 0), 0.9), tb = Math.tanh(b), f = x => Math.tanh(g * x / h + b) - tb, top = Math.max(f(1), -f(-1));
+      let d = ''; for (let i = 0; i <= 56; i++) d += (i ? ' L' : 'M') + (14 + i / 2).toFixed(1) + ' ' + (28 - 14 * f(i / 28 - 1) / top).toFixed(1); ps[0].setAttribute('d', d); ps[1].setAttribute('d', d);
+      const w = k => { let s = ''; for (let i = 0; i <= 182; i++) { const x = Math.sin(i / 182 * 6 * Math.PI); s += (i ? ' L' : 'M') + (58 + i) + ' ' + (28 - 20 * (k ? f(x) / top : x)).toFixed(1); } return s; }; ps[2].setAttribute('d', w(0)); ps[3].setAttribute('d', w(1)); ps[4].setAttribute('d', w(1)); });
+    return { update() { const v = valuesOf(ctx, ['Drive', 'Bias', 'Tube', 'Moving bias']); if (v.every(Number.isFinite)) draw(...v); } };
+  }
+  // LO02: a steady bass note with the octave below it added (their levels: Dry, Sub; the pitch of the sub: Tune), at one size
+  function subDisplay(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; const p = rackParts(svg), [, , W, H] = vbOf(svg); if (!p.line) return null;
+    const draw = keyed((sub, tune, dry) => { const r = Math.pow(10, 0.06 * sub), g = sub > 0 ? Math.sqrt(Math.max(0, r * r - 1)) : 0, k = Math.pow(2, tune / 12), y = u => dry / 100 * Math.sin(12 * Math.PI * u) + g * Math.sin(6 * Math.PI * k * u), top = Math.max(1, dry / 100 + g); put(p, curveOf(300, W, u => H / 2 - y(u) / top * (H / 2 - 6))); });
+    return { update() { const v = valuesOf(ctx, ['Sub', 'Tune', 'Dry']); if (v.every(Number.isFinite)) draw(...v); } };
+  }
+  // MS07: the noise that the rounding leaves, by frequency (20 Hz - 20 kHz, -60 .. -180 dB): TPDF dither at the chosen word length, shaped by (1 - z^-1)^Shape
+  function noiseShapeDisplay(box, ctx) {
+    const svg = svgOf(box), p = svg && svg.querySelector(':scope > path'), t = svg && svg.querySelector(':scope > text'); if (!p) return null; const [, , W, H] = vbOf(svg); if (t) { t.setAttribute('x', 6); t.setAttribute('y', 12); t.setAttribute('text-anchor', 'start'); }
+    const draw = keyed((bits, n) => { p.setAttribute('d', curveOf(160, W, u => clamp((-60 - (3.01 - 6.02 * bits + 20 * n * Math.log10(2 * Math.sin(Math.PI * 20 * Math.pow(1000, u) / FS)))) / 120 * H, 1, H)) + ' L' + W + ' ' + H + ' L0 ' + H + ' Z'); if (t) t.textContent = 'Rounding noise, ' + (n ? 'shaped' : 'flat'); });
+    return { update() { const v = valuesOf(ctx, ['Bits', 'Shape']); if (v.every(Number.isFinite)) draw(...v); } };
+  }
+  // CR06: how far the effect is turned up, on a line, with its name
+  function amountDisplay(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; const cs = [...svg.querySelectorAll(':scope > circle')], ln = [...svg.querySelectorAll(':scope > line[stroke-opacity="0.4"]')], ts = [...svg.querySelectorAll(':scope > text')], [, , W, H] = vbOf(svg), fx = ctx.params.find(q => q.name === 'Effect'); if (!cs.length || ln.length < 2 || !ts.length || !fx) return null;
+    const draw = keyed((e, a) => { const x = (22 + a / 10 * (W - 44)).toFixed(1); cs.forEach(c => { c.setAttribute('cx', x); c.setAttribute('cy', H - 20); }); ln[0].setAttribute('x1', x); ln[0].setAttribute('x2', x); ln[1].setAttribute('y1', H - 20); ln[1].setAttribute('y2', H - 20); ts[0].setAttribute('y', 14); ts[0].textContent = fx.p.labels[Math.round(e)]; });
+    return { update() { const v = valuesOf(ctx, ['Effect', 'Amount']); if (v.every(Number.isFinite)) draw(...v); } };
+  }
+  // RS03, LV09: a mark on every notch: the hum that is followed (the core's value; until then the Base) and its multiples up to Harmonics
+  function humMarks(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; const l0 = svg.querySelector(':scope > line[stroke-dasharray]'), t0 = [...svg.querySelectorAll(':scope > path')].find(p => /Z$/.test(p.getAttribute('d')) && p.getAttribute('d').length < 60), text = svg.querySelector(':scope > text'); if (!l0 || !t0) return null;
+    const W = vbOf(svg)[2], y1 = l0.getAttribute('y1'), marks = Array.from({ length: 16 }, () => { const l = l0.cloneNode(), t = t0.cloneNode(); svg.append(l, t); return { l, t }; });
+    svg.querySelectorAll(':scope > line[stroke-dasharray]').forEach(l => { if (!marks.some(m => m.l === l)) l.remove(); }); [...svg.querySelectorAll(':scope > path')].filter(p => p.getAttribute('fill') === t0.getAttribute('fill') && !marks.some(m => m.t === p)).forEach(p => p.remove());
+    if (text) { text.setAttribute('x', W - 6); text.setAttribute('text-anchor', 'end'); if (W < 300) text.setAttribute('font-size', 10); text.setAttribute('y', 12); svg.append(text); }
+    const draw = keyed((hz, n) => marks.forEach((m, k) => { const f = hz * (k + 1), on = k < n && hz > 0; m.l.style.display = m.t.style.display = on ? '' : 'none'; if (!on) return; const x = Math.log(f / 20) / Math.log(1000) * W; m.l.setAttribute('x1', x.toFixed(1)); m.l.setAttribute('x2', x.toFixed(1)); m.t.setAttribute('d', 'M' + (x - 5).toFixed(1) + ' 4 L' + (x + 5).toFixed(1) + ' 4 L' + x.toFixed(1) + ' ' + y1 + ' Z'); }));
+    const base = ctx.params.find(q => /^Base/.test(q.name));
+    return { update(info) { const r = info && info.readouts, b = base ? parseFloat((base.p.labels || [])[Math.round(ctx.get(base.i))]) : 0; draw(Math.round((r && r[0] > 0 ? r[0] : b || 0) * 10) / 10, Math.round(ctx.value('Harmonics') || 0)); } };
+  }
+  // VO02: the last seconds of the voice (grey) and of what comes out, on the notes of the key. The window is 56 px high: every other note has its name
+  function tuneRtDisplay(box, ctx) {
+    const svg = svgOf(box); if (!svg) return null; [...svg.querySelectorAll(':scope > text')].slice(0, 8).forEach((t, k) => { t.setAttribute('fill', '#8e8e8e'); if (k % 2 === 0) t.style.display = 'none'; });
+    return pitchGraphDisplay(box, { ...ctx, value: n => n !== 'Scale' && n !== 'Custom scale' ? ctx.value(n) : n === 'Scale' ? [0, 2, 1][Math.round(ctx.value('Scale'))] : [0, 2, 3, 5, 7, 8, 10].reduce((m, d) => m | 1 << (d + Math.round(ctx.value('Key'))) % 12, 0) });   // Maj / Min / Chr -> VO01's Major / Custom (natural minor) / Chromatic
+  }
+
+  // ---- lamps beside a word: on(info, ctx) says whether it is lit
+  function lamps(box, ctx, rules) {
+    const ls = [...box.querySelectorAll('.led')], hit = rules.map((r, k) => ({ l: ls.find(l => r.t.test(l.parentElement.textContent.trim()) && !rules.slice(0, k).some(q => q.l === l)), on: r.on })).filter(h => h.l);
+    if (rules.length === ls.length && hit.length < rules.length) ls.forEach((l, k) => { hit[k] = { l, on: rules[k].on }; });                    // two lamps in one row (EQ01: Sig, Pk): in their order
+    return hit.length ? { update(info) { hit.forEach(h => h.l.classList.toggle('off', !h.on(info || {}, ctx))); } } : null;
+  }
+  const inPk = i => (i.meters ? peakDb(i.meters) : -100), outPk = i => (i.meters ? outDb(i.meters) : -100), ro = (i, k) => (i.readouts && i.readouts.length > k ? i.readouts[k] : 0);
+  const off = i => { const r = i.readouts; return r && r.length >= 3 && r[0] > 0.5 ? r[1] - r[2] : null; };     // VO02: how far the singer is from the note (semitones)
+
   const registry = {
+    ...rackEqs,
     MS06: (box, ctx) => combine(compressorDisplay(box, ctx, { thr: 'Threshold', ratio: 'Ratio' }), textRules(box, ctx, [{ re: /^-?\d+(\.\d+)? LUFS$|^— LUFS$/, text: info => { const r = info && info.readouts; return r && r.length >= 4 ? (r[1] > -150 ? r[1].toFixed(1) + ' LUFS' : '— LUFS') : null; } },
       { re: /^TP -?\d|^TP —$/, text: info => { const r = info && info.readouts; return r && r.length >= 4 ? (r[2] > -150 ? 'TP ' + r[2].toFixed(1) : 'TP —') : null; } },
       { re: /^LRA \d|^LRA —$/, text: info => { const r = info && info.readouts; return r && r.length >= 4 ? (r[3] > 0 ? 'LRA ' + r[3].toFixed(1) : 'LRA —') : null; } }]), meterReset(box, ctx)),
     LV01: voiceStripDisplay,
-    DY04: learnButton, CS02: learnButton, CS03: learnButton,
-    MS07: truncationCheck,
-    EQ05: matchReference,
+    DY04: (box, ctx) => combine(learnButton(box, ctx), lamps(box, ctx, [{ t: /^Open$/, on: i => ro(i, 4) > 0.5 }])), CS02: (box, ctx) => combine(learnButton(box, ctx), rackHistory(4)(box, ctx)), CS03: (box, ctx) => combine(learnButton(box, ctx), rackEqs.CS03(box, ctx)),
+    MS07: (box, ctx) => combine(truncationCheck(box, ctx), noiseShapeDisplay(box, ctx)),
+    EQ05: (box, ctx) => combine(matchReference(box, ctx), rackEqs.EQ05(box, ctx)),
+    EQ01: (box, ctx) => lamps(box, ctx, [{ t: /^Sig$/, on: i => inPk(i) > -50 }, { t: /^Pk$/, on: i => outPk(i) > -1 }]),
+    DY07: (box, ctx) => combine(rackHistory(0)(box, ctx), lamps(box, ctx, [{ t: /^Below$/, on: i => inPk(i) > -60 && ro(i, 0) > -0.1 }, { t: /^Above$/, on: i => ro(i, 0) <= -0.1 }])), DY12: rackHistory(0),
+    LO02: (box, ctx) => combine(subDisplay(box, ctx), lamps(box, ctx, [{ t: /^Trig$/, on: i => ro(i, 0) > 0 }, { t: /^Sub$/, on: (i, c) => ro(i, 0) > 0 && c.value('Sub') > 0 }])),
+    VO02: (box, ctx) => combine(tuneRtDisplay(box, ctx), lamps(box, ctx, [{ t: /^Flat$/, on: i => off(i) !== null && off(i) < -0.1 }, { t: /^In tune$/, on: i => off(i) !== null && Math.abs(off(i)) <= 0.1 }, { t: /^Sharp$/, on: i => off(i) !== null && off(i) > 0.1 }])),
+    SA03: (box, ctx) => combine(tubeDisplay(box, ctx), lamps(box, ctx, [{ t: /^Glow$/, on: i => inPk(i) > -50 }, { t: /^Clip$/, on: i => outPk(i) > -0.1 }])),
+    GT05: spectrumPath, SA02: spectrumPath, SA04: spectrumPath, ST02: stereoScope, ST04: stereoScope, ST06: stereoScope,
+    RV02: rackDecay(c => c.value('Decay'), 'Pre-delay'), RV05: rackDecay(c => 0.4 * Math.pow(10, c.value('Decay') / 10)), RV03: springsDisplay,
+    DL03: bbdDisplay, MD01: chorusWave, MD03: phaserDisplay, MD07: ensembleDisplay, VO04: doublerDisplay, SA07: wowWave, CR06: amountDisplay,
     DY09: transientDisplay,
     RS05: declipDisplay,
     DL05: grainDelayDisplay,
@@ -2134,7 +2314,7 @@
     LV29: (box, ctx) => { const pf = ctx.params.find(q => q.name === 'Interp from'); return linkSourceChip(box, ctx, 'Interp from', "Interp from: the host's sidechain, or the output of another SW AUDIO instance in this host (SW Link)", info => { const r = info && info.readouts; return r && r.length > 2 && pf && ctx.get(pf.i) > 0 ? (r[2] > 0.5 ? 'The source is there and playing.' : 'The source is not there (or not playing).') : ''; }); },
     DY05: deesserDisplay,
     MT04: stereoScope, UT02: stereoScope, UT01: trackGain, ST01: (box, ctx) => { const a = stereoBandsDisplay(box, ctx, ['Low width', 'Lo mid width', 'Hi mid width', 'High width']), b = stereoScope(box, ctx); st01Chips(box, ctx); return { update(i) { if (a) a.update(i); if (b) b.update(i); } }; }, LV26: stereoScope,
-    RS03: (box, ctx) => textRules(box, ctx, [{ re: /^Hum at \d+ Hz and \d+ harmonics$/, text: (info, ctx) => { const hz = info.readouts && info.readouts.length >= 1 && info.readouts[0] > 0 ? info.readouts[0] : null, b = ctx.value('Base') !== undefined ? ctx.value('Base') : ctx.value('Base Hz'), f = hz ? hz.toFixed(hz % 1 ? 1 : 0) : (b < 0.5 ? '50' : b < 1.5 ? '60' : 'auto'), n = ctx.value('Harmonics'); return 'Hum at ' + f + ' Hz' + (n > 1 ? ' and ' + (n - 1) + (n - 1 === 1 ? ' harmonic' : ' harmonics') : ' only'); } }]),
+    RS03: (box, ctx) => combine(spectrumPath(box, ctx), humMarks(box, ctx), textRules(box, ctx, [{ re: /^Hum at \d+ Hz and \d+ harmonics$/, text: (info, ctx) => { const hz = info.readouts && info.readouts.length >= 1 && info.readouts[0] > 0 ? info.readouts[0] : null, b = ctx.value('Base') !== undefined ? ctx.value('Base') : ctx.value('Base Hz'), f = hz ? hz.toFixed(hz % 1 ? 1 : 0) : (b < 0.5 ? '50' : b < 1.5 ? '60' : 'auto'), n = ctx.value('Harmonics'); if (f === 'auto') return 'Listening for hum'; return 'Hum at ' + f + ' Hz' + (n > 1 ? ' and ' + (n - 1) + (n - 1 === 1 ? ' harmonic' : ' harmonics') : ' only'); } }])),
     RV08: (box, ctx) => combine(textRules(box, ctx, [{ re: /^Threshold -?\d+ dB$/, text: (info, c) => { const t = c.value('Threshold'); return Number.isFinite(t) ? 'Threshold ' + Math.round(t * 6 - 60) + ' dBFS' : null; } }]), learnButton(box, ctx)),
     LV06: streamMasterDisplay, LV07: speechLevelerDisplay,
     CS04: (box, ctx) => combine(modularStripDisplay(box, ctx), moduleOrderSuggest(box, ctx)),
@@ -2142,12 +2322,12 @@
     ST03: (box, ctx) => combine(phaseAlignDisplay(box, ctx), measureFlow(box, ctx, { call: 'autoalign', state: 0, hint: 'Put this plug-in on the earlier microphone and send the other microphone to the second (sidechain) input, then press: 4 s of both are compared and Delay, Phase and Polarity are set' })),
     LV27: (box, ctx) => offlineStub(box, ctx, 'LV27'), LV28: (box, ctx) => offlineStub(box, ctx, 'LV28'),
     MT01: loudnessDisplay, LV23: loudnessDisplay,
-    MT02: (box, ctx) => combine(spectrumPath(box, ctx), compareReference(box, ctx)), MD06: spectrumPath, LV09: (box, ctx) => combine(spectrumPath(box, ctx), textRules(box, ctx, [{ re: /^Hum at \d+ Hz and \d+ harmonics$/, text: (info, ctx) => { const hz = info.readouts && info.readouts.length >= 1 && info.readouts[0] > 0 ? info.readouts[0] : null, b = ctx.value('Base') !== undefined ? ctx.value('Base') : ctx.value('Base Hz'), f = hz ? hz.toFixed(hz % 1 ? 1 : 0) : (b < 0.5 ? '50' : b < 1.5 ? '60' : 'auto'), n = ctx.value('Harmonics'); return 'Hum at ' + f + ' Hz' + (n > 1 ? ' and ' + (n - 1) + (n - 1 === 1 ? ' harmonic' : ' harmonics') : ' only'); } }])), LV08: spectrumPath, LV02: (box, ctx) => combine(spectrumPath(box, ctx), feedbackFiltersDisplay(box, ctx)), LO01: spectrumPath, SA05: spectrumPath,
+    MT02: (box, ctx) => combine(spectrumPath(box, ctx), compareReference(box, ctx)), MD06: spectrumPath, LV09: (box, ctx) => combine(spectrumPath(box, ctx), humMarks(box, ctx), textRules(box, ctx, [{ re: /^Hum at \d+ Hz and \d+ harmonics$/, text: (info, ctx) => { const hz = info.readouts && info.readouts.length >= 1 && info.readouts[0] > 0 ? info.readouts[0] : null, b = ctx.value('Base') !== undefined ? ctx.value('Base') : ctx.value('Base Hz'), f = hz ? hz.toFixed(hz % 1 ? 1 : 0) : (b < 0.5 ? '50' : b < 1.5 ? '60' : 'auto'), n = ctx.value('Harmonics'); if (f === 'auto') return 'Listening for hum'; return 'Hum at ' + f + ' Hz' + (n > 1 ? ' and ' + (n - 1) + (n - 1 === 1 ? ' harmonic' : ' harmonics') : ' only'); } }])), LV08: spectrumPath, LV02: (box, ctx) => combine(spectrumPath(box, ctx), feedbackFiltersDisplay(box, ctx)), LO01: spectrumPath, SA05: spectrumPath,
     LV13: (box, ctx) => { const a = eqDisplay(box, ctx), b = spectrumBars(box, ctx); if (!a && !b) return null; return { update(i) { if (a) a.update(i); if (b) b.update(i); } }; },
     CR04: spectrumPath, RS01: spectrumPath,
-    LV20: spectrumBars, RS07: spectrumCells,
-    MT03: (box, ctx) => { const d = spectrumCells(box, ctx), btn = [...box.querySelectorAll('button')].find(b => /^Pause$/i.test(b.textContent.trim())); if (!d || !btn) return d; let paused = false; btn.title = 'Freezes the picture (the screen only)'; btn.addEventListener('click', () => { paused = !paused; btn.classList.toggle('on', paused); }); return { update(i) { if (!paused) d.update(i); } }; },
-    RS04: (box, ctx) => combine(spectrumCells(box, ctx), textRules(box, ctx, [{ re: /^Repaired \d+ events$/, text: info => 'Repaired ' + (info.readouts && info.readouts.length >= 1 ? Math.round(info.readouts[0]) : '—') + ' events' }])),
+    LV20: spectrumBars, RS07: spectrogram,
+    MT03: (box, ctx) => { const d = spectrogram(box, ctx, { scale: 'Scale', scroll: 'Scroll', floor: 'Floor', contrast: 'Contrast', palette: 'Palette' }), btn = [...box.querySelectorAll('button')].find(b => /^Pause$/i.test(b.textContent.trim())); if (!d || !btn) return d; let paused = false; btn.title = 'Freezes the picture (the screen only)'; btn.addEventListener('click', () => { paused = !paused; btn.classList.toggle('on', paused); }); return { update(i) { if (!paused) d.update(i); } }; },
+    RS04: (box, ctx) => combine(spectrogram(box, ctx), textRules(box, ctx, [{ re: /^Repaired \d+ events$/, text: info => 'Repaired ' + (info.readouts && info.readouts.length >= 1 ? Math.round(info.readouts[0]) : '—') + ' events' }])),
     RV04: (box, ctx) => { const cu = {}; return combine(convolutionDisplay(box, ctx, cu), irLoader(box, ctx, cu)); },
     VO01: (box, ctx) => combine(pitchGraphDisplay(box, ctx), keyChips(box, ctx, 'VO01')),
     VO03: (box, ctx) => combine(harmonyGraphDisplay(box, ctx), keyChips(box, ctx, 'VO03'), chordLine(box, ctx)),

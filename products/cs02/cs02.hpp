@@ -34,6 +34,7 @@ public:
     double learnProgress() const { return learner_.progress(); }
     int learnOnsets() const { return learner_.onsets(); }
     bool learnedOk() const { return learnedOk_; }
+    double gainReductionDb() const { const Dyn& d = chain_[target_[Route] > 0.5 ? 1 : 0].dyn; return d.gr[0] < d.gr[1] ? d.gr[0] : d.gr[1]; }   // the compressor of the chain that is heard, <= 0 dB, the deeper channel
     int takeParamWrite(int& id, double& plain);
 
 private:
