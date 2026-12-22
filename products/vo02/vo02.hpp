@@ -26,6 +26,9 @@ public:
     void snapToTargets();
     void process(float** ch, int numCh, int n);
     int latencySamples() const;
+    double lastNoteSemitones() const { return corr_.lastOutputSemitones(); }
+    double measuredSemitones() const { return corr_.lastMeasuredSemitones(); }   // the singer's pitch at the last mark (MIDI note number, fractional)
+    bool voiced() const { return an_.currentVoiced(); }                           // (as VO01: the two values above are only meaningful then)
     const PitchAnalyzer& analyzer() const { return an_; }
 
 private:

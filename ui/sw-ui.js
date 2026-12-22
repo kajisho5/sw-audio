@@ -406,14 +406,27 @@
       // one control: cur() gives the host index it drives now; draw(v) shows a value
       function attachDial(ctl, cur) {
         const dial = ctl.querySelector('[data-dial]'), ptr = ctl.querySelector('.ptr, .kn'), val = ctl.querySelector('.val, .rv');   // .rc/.rk/.kn/.rv: the LIVE line's knobs
-        const draw = () => { const i = cur(), h = hostOf(i); if (!h) return; const x = h.c.norm(vals[i]), deg = x * 270; dial.style.setProperty('--v', deg + 'deg'); if (ptr) ptr.style.transform = 'rotate(' + (deg - 135) + 'deg)'; if (val) val.textContent = ctl.dataset.zerotext && Math.abs(vals[i]) < 1e-9 ? ctl.dataset.zerotext : (ctl.dataset.valprefix || '') + format(h.p, vals[i], h.c); };
+        // a rotary switch's printed positions (.pos): the option that is set is lit. Seven letters for twelve keys (VO02): the sharp is written into the letter it belongs to
+        const spots = [...ctl.querySelectorAll('.pos span')], printed = spots.map(s => s.textContent);
+        const drawPos = h => {
+          if (!spots.length) return; const st = h.p.steps || [], k = st.findIndex(v => Math.abs(v - vals[cur()]) < 1e-9); let at = -1, text = '';
+          if (k >= 0 && spots.length === st.length) at = k;
+          else if (!st.length) at = printed.findIndex(t => (h.c.norm(vals[cur()]) < 1e-6 && t === h.p.minLabel) || Math.abs(parseFloat(t) * (/k$/.test(t) ? 1000 : 1) - vals[cur()]) < 0.5);   // a continuous knob (DY03 SC HPF): lit only on the printed value
+          else if (k >= 0) { text = (h.p.labels && h.p.labels[k]) || String(st[k]); at = printed.indexOf(text); if (at < 0) at = printed.findIndex(t => text === t + '#'); }
+          spots.forEach((s, j) => { s.classList.toggle('a', j === at); const t = j === at && text ? text : printed[j]; if (s.textContent !== t) s.textContent = t; });
+        };
+        const notch = (c, p, v, dir) => {                       // the next option of a switch in the direction the knob turns (a fraction of its way would be rounded back to where it was)
+          const xs = p.steps.map(s => c.norm(s)).sort((a, b) => a - b), x = c.norm(v), k = xs.reduce((b, y, j) => (Math.abs(y - x) < Math.abs(xs[b] - x) ? j : b), 0);
+          return c.value(xs[clamp(k + dir, 0, xs.length - 1)]);
+        };
+        const draw = () => { const i = cur(), h = hostOf(i); if (!h) return; drawPos(h); const x = h.c.norm(vals[i]), deg = x * 270; dial.style.setProperty('--v', deg + 'deg'); if (ptr) ptr.style.transform = 'rotate(' + (deg - 135) + 'deg)'; if (val) val.textContent = ctl.dataset.zerotext && Math.abs(vals[i]) < 1e-9 ? ctl.dataset.zerotext : (ctl.dataset.valprefix || '') + format(h.p, vals[i], h.c); };
         let drag = null; dial.style.touchAction = 'none'; dial.style.cursor = 'ns-resize';
         dial.addEventListener('pointerdown', e => { const i = cur(); if (!hostOf(i)) return; dial.setPointerCapture(e.pointerId); drag = { i, y: e.clientY, x0: hostOf(i).c.norm(vals[i]) }; bridge.begin(i); });
         dial.addEventListener('pointermove', e => { if (!drag) return; setValue(drag.i, hostOf(drag.i).c.value(clamp(drag.x0 + (drag.y - e.clientY) / (e.shiftKey ? 1000 : 180), 0, 1)), false); });
         const end = () => { if (!drag) return; const i = drag.i; drag = null; bridge.end(i); };
         dial.addEventListener('pointerup', end); dial.addEventListener('pointercancel', end);
         dial.addEventListener('dblclick', () => { const i = cur(); if (!hostOf(i)) return; bridge.begin(i); setValue(i, hostOf(i).p.def); bridge.end(i); });
-        dial.addEventListener('wheel', e => { e.preventDefault(); const i = cur(); if (!hostOf(i)) return; const c = hostOf(i).c; bridge.begin(i); setValue(i, c.value(clamp(c.norm(vals[i]) - Math.sign(e.deltaY) * (e.shiftKey ? 0.005 : 0.02), 0, 1))); bridge.end(i); }, { passive: false });
+        dial.addEventListener('wheel', e => { e.preventDefault(); const i = cur(); if (!hostOf(i)) return; const { c, p } = hostOf(i), dir = -Math.sign(e.deltaY); bridge.begin(i); setValue(i, p.steps && p.steps.length > 1 ? notch(c, p, vals[i], dir) : c.value(clamp(c.norm(vals[i]) + dir * (e.shiftKey ? 0.005 : 0.02), 0, 1))); bridge.end(i); }, { passive: false });
         return draw;
       }
       function attachButton(b, cur) {
@@ -431,8 +444,9 @@
         }
         const toggle = !!b.dataset.toggle, t = +b.dataset.v, inv = !!b.dataset.inv;   // inv: lit when the parameter is 0 (the power button of a product that has its own In parameter)
         b.addEventListener('click', () => { const i = cur(), h = hostOf(i); bridge.begin(i); setValue(i, toggle ? (vals[i] > 0.5 ? h.p.steps[0] : h.p.steps[1]) : t); bridge.end(i); });
+        const lamp = b.parentElement && b.parentElement.matches('.row') ? b.parentElement.querySelector(':scope > .led') : null;   // DY01: the lamp beside the button
         const tile = b.dataset.tile, tv = tile && b.querySelector('.tv'), dot = tile && b.querySelector('.dot, .offd');   // LIVE tiles: the value text and the lamp follow the parameter
-        return () => { const i = cur(), h = hostOf(i); if (!h) return; const on = toggle ? (h.c.norm(vals[i]) > 0.5) !== inv : Math.abs(vals[i] - t) < 1e-9; b.classList.toggle('on', on); if (tv && toggle) tv.textContent = (h.p.labels && h.p.labels[on ? 1 : 0]) || (on ? 'On' : 'Off'); if (dot) dot.className = on ? 'dot' : 'offd'; };
+        return () => { const i = cur(), h = hostOf(i); if (!h) return; const on = toggle ? (h.c.norm(vals[i]) > 0.5) !== inv : Math.abs(vals[i] - t) < 1e-9; b.classList.toggle('on', on); if (lamp) lamp.classList.toggle('off', !on); if (tv && toggle) tv.textContent = (h.p.labels && h.p.labels[on ? 1 : 0]) || (on ? 'On' : 'Off'); if (dot) dot.className = on ? 'dot' : 'offd'; };
       }
       // switches without a parameter (DY02 meter mode): a setting of the screen only, until the live meters are wired
       skinBox.querySelectorAll('[data-seg]').forEach(seg => {
@@ -450,7 +464,8 @@
       const draws = new Map();                  // host index -> [draw functions]
       const reg = (i, f) => { (draws.get(i) || draws.set(i, []).get(i)).push(f); };
       // a vertical fader (LV03 Out): the cap (data-fader = the host index) slides inside its parent (top = 0 at the highest value), the module's .rv prints the value
-      skinBox.querySelectorAll('[data-fader]').forEach(cap => {
+      skinBox.querySelectorAll('[data-fader]:not([data-edit])').forEach(cap => {   // ([data-edit]: LV12's bank, displays.js faderBank; there the element is the track, not the cap)
+       
         const i = +cap.dataset.fader, h = hostOf(i); if (!h) return;
         const track = cap.parentElement, rv = (cap.closest('.mod') || skinBox).querySelector('.rv'), capH = cap.style.height || '26px';
         const span = () => { const h = track.clientHeight, sc = h ? track.getBoundingClientRect().height / h : 1; return Math.max(1, (h - parseFloat(capH)) * sc); };   // (on the screen's own pixels: the pointer's distance is, and the screen may be scaled)

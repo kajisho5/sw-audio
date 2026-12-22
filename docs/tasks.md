@@ -253,3 +253,4 @@
 - [ ] 販売の準備（画面）：プラグイン内の有効化・体験表示・更新のお知らせ。**デザインの承認待ち**（`docs/design/license_update_central.md` 3 章）
 - [ ] 販売の準備：SW AUDIO Central（導入・更新アプリ）。**デザインの承認待ち**（同 4 章）
 - [ ] 販売の準備：Cloudflare（Worker・D1・R2）と Stripe の設置、本番の鍵、自動ビルドから R2 へ上げるジョブ、リポジトリの非公開化、Windows の署名
+- [x] 画面：全 132 画面の総点検（README「画面の総点検」、`tests/ui/screens.test.js`）。残り：見た目の改善（配置・余白・文字の大きさなど。案の承認待ち）、実機の DAW での確認

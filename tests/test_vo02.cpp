@@ -78,3 +78,8 @@ TEST_CASE("VO02 loud input stays finite; a stereo input comes out the same on bo
     auto p = make({{Speed, 0}, {Formant, 3}}); const auto y = run(p, voice(500.0, 1.0, 800.0, 700.0, 1800.0, 0.9)); for (float v : y) { CHECK(std::isfinite(v)); CHECK(std::abs(v) < 8.0f); }
     auto q = make(); std::vector<float> l = voice(235.0, 0.5), r = l; float* c[2] = {l.data(), r.data()}; q.process(c, 2, static_cast<int>(l.size())); for (size_t i = 0; i < l.size(); ++i) CHECK(l[i] == r[i]);
 }
+TEST_CASE("VO02 the pitches for the screen: the singer's and the note it is pulled to") {
+    auto p = make({{Speed, 0}, {Humanize, 0}}); CHECK(!p.voiced());
+    run(p, voice(235.0, 1.5)); CHECK(p.voiced()); NEAR(p.measuredSemitones(), semis(235.0), 0.1); NEAR(p.lastNoteSemitones(), 59.0, 0.1);   // C major: B
+    std::vector<float> z(24000, 0.0f); run(p, z); CHECK(!p.voiced());
+}
