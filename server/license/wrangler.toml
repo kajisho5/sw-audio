@@ -3,6 +3,7 @@
 name = "sw-audio-licences"
 main = "src/worker.js"
 compatibility_date = "2026-09-01"
+routes = [{ pattern = "sw-audio.seventh-well.com", custom_domain = true }]   # DNS and certificate are made by the deploy
 
 [vars]
 LICENSE_KEY_ID = "1"      # the id of the public key built into the plug-ins (core/src/license_state.cpp)

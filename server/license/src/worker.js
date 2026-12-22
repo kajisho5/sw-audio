@@ -4,13 +4,13 @@
 //                            (the Stripe products' metadata "sku": a product code such as in07, or studio / live / all);
 //                            a full refund marks it refunded (no new activations).
 //   GET  /thanks?session_id  the page Checkout returns to: the licence key (derived from the session, never stored) and how to activate
-//   POST /api/activate       {key, machine} -> {license: "<.swlicense text>"} bound to that computer; at most MAX_ACTIVATIONS
+//   POST /api/activate       {key, machine, product?} -> {license: "<.swlicense text>", active, max} bound to that computer; at most MAX_ACTIVATIONS
 //                            computers per licence (the same computer again is free)
 //   POST /api/deactivate     {key, machine} -> frees that computer's place (at most MAX_DEACTIVATIONS per licence in 365 days:
 //                            a licence file keeps working offline, so freeing places without a limit would let one key serve any
 //                            number of computers; more than that goes through support)
 //                            (/api/*: CORS for any origin, the plug-in window's page calls them; OPTIONS answered)
-//                            errors: {error, code}: input, not_found, refunded, max (all places taken), limit (no more freeing this year)
+//                            errors: {error, code}: input, not_found, refunded, product (a key for another product), max (all places taken), limit (no more freeing this year)
 //   GET  /activate           a form (key, this computer's code) for a computer without the internet: activated on another one
 //   POST /activate           the same as a form (key, machine) -> the .swlicense file as a download
 //   GET  /manage             a form for the key; POST /manage: the computers it is active on, each with a button to free it
@@ -130,28 +130,30 @@ async function licenceFor(key, machine, deps) {
   if (!l) return { status: 404, code: 'not_found', error: 'licence key not found' };
   return { licence: l, key: k };
 }
-async function activation(key, machine, env, deps) {
+// product: the code of the app that asks (INTEGRATION.md). A licence for something else is refused before it takes a place. The SW AUDIO
+// plug-ins send none: one key covers many of them, and the plug-in checks the licence itself
+async function activation(key, machine, env, deps, product) {
+  if (product !== undefined && !validSku(product)) return { status: 400, code: 'input', error: 'the product code is not valid' };
   const f = await licenceFor(key, machine, deps);
   if (!f.licence) return f;
   const l = f.licence;
   if (l.refunded) return { status: 403, code: 'refunded', error: 'this licence was refunded' };
-  const machines = await deps.store.activations(l.id);
+  if (product !== undefined && !l.products.split(',').includes(product)) return { status: 403, code: 'product', error: 'this licence is for another product' };
   const max = Number(env.MAX_ACTIVATIONS ?? 3);
-  if (!machines.includes(machine) && machines.length >= max) {
-    return { status: 409, code: 'max', error: `this licence is active on ${max} computers: free one you no longer use at /manage, or contact support` };
+  if (!(await deps.store.addActivation(l.id, machine, max))) {
+    return { status: 409, code: 'max', active: max, max, error: `this licence is active on ${max} computers: free one you no longer use at /manage, or contact support` };
   }
-  await deps.store.addActivation(l.id, machine);
   const pk = await deps.privateKey();
   const text = await signLicense(pk, {
     keyId: Number(env.LICENSE_KEY_ID ?? 1), products: l.products.split(','), id: l.id, machine, issued: today(deps.now()), major: Number(l.major),
   });
-  return { status: 200, license: text };
+  return { status: 200, license: text, active: (await deps.store.activations(l.id)).length, max };
 }
 async function activateApi(request, env, deps) {
   let body;
   try { body = JSON.parse(await readBody(request, 4096)); } catch { return api({ error: 'not json' }, 400); }
-  const r = await activation(body?.key, body?.machine, env, deps);
-  return r.license ? api({ license: r.license }) : api({ error: r.error, code: r.code }, r.status);
+  const r = await activation(body?.key, body?.machine, env, deps, body?.product);
+  return api({ license: r.license, error: r.error, code: r.code, active: r.active, max: r.max }, r.status);   // JSON leaves out the undefined ones
 }
 function activateFormPage(env) {
   return html(page('有効化（ライセンスファイル）', `<p>インターネットにつながらないパソコンで使うときは、ここでライセンスキーと、そのパソコンのプラグインの画面（LICENCE）に出る「THIS COMPUTER」のコードを入れて、ライセンスファイルを作ります。できたファイルをそのパソコンへ移し、LICENCE FILE で読み込んでください。</p>

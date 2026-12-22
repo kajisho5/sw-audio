@@ -2,12 +2,14 @@
 
 売り方は買い切り（2026-10-09 決定）、決済は Stripe（同日決定）。このサーバーはライセンスの発行と有効化だけを行う。お金の処理と顧客情報は Stripe が持ち、ここには氏名・メールアドレス・ライセンスキーを保存しない（キーは SHA-256 だけ）。
 
+他のアプリ（MODEL 600 など）からも使える。つなぎ方は [`INTEGRATION.md`](INTEGRATION.md)。
+
 ## 流れ
 
 1. 購入者が Stripe Checkout（または Payment Link）で支払う。
 2. Stripe が `checkout.session.completed`（コンビニ払いなどは後から `checkout.session.async_payment_succeeded`）を `POST /stripe/webhook` に送る。署名（`Stripe-Signature`、HMAC-SHA256、5 分以内）を確かめ、支払い済みなら、購入した Stripe 商品のメタデータ `sku`（`in07` などの製品コード、`studio`・`live`・`all`、カンマ区切り可）からライセンスを作る。同じ通知が 2 回来ても 1 本。
 3. Checkout の戻り先 `GET /thanks?session_id={CHECKOUT_SESSION_ID}` にライセンスキー（`SWL-XXXXX-XXXXX-XXXXX-XXXXX`）を表示する。キーはセッション ID とサーバーの秘密から作るので、再読み込みで同じキーが出る（データベースには残らない）。
-4. 有効化：プラグインの画面に出る「この PC のコード」（機械 ID の塩付きハッシュ、64 桁）とキーを `POST /api/activate`（JSON）か `POST /activate`（フォーム、ファイルのダウンロード）に送ると、その PC に縛った `.swlicense`（Ed25519 署名）が返る。1 本 3 台まで（`MAX_ACTIVATIONS`）。同じ PC はもう一度でも数えない。ネットのない PC 用に、キーとコードを入れるフォーム `GET /activate` もある。
+4. 有効化：プラグインの画面に出る「この PC のコード」（機械 ID の塩付きハッシュ、64 桁）とキーを `POST /api/activate`（JSON）か `POST /activate`（フォーム、ファイルのダウンロード）に送ると、その PC に縛った `.swlicense`（Ed25519 署名）が返る。1 本 3 台まで（`MAX_ACTIVATIONS`）。同じ PC はもう一度でも数えない。アプリが `product`（製品コード）を送ると、別の製品のキーは台数を使わずに断る。ネットのない PC 用に、キーとコードを入れるフォーム `GET /activate` もある。
 5. 解除：購入者が `GET /manage` でキーを入れると、有効化した PC の一覧（コードの最初の 8 文字と最後の 4 文字、日付）と「解除」のボタンが出る（`POST /manage`・`POST /deactivate`。プラグインの画面からは `POST /api/deactivate`）。1 本あたり 365 日で `MAX_DEACTIVATIONS`（既定 3、設計値）まで。配ったライセンスファイルはオフラインで動き続けるので、回数を絞らないと「有効化 → ファイルを残す → 解除 → 別の PC」で 1 本のキーが何台にも使える。それより多い解除はサポートで（D1 の `activations` から手で消す）。
 6. 全額返金（`charge.refunded`）のライセンスは、新しい有効化を断る（配布済みのファイルはオフラインで動き続ける。取り消しはしない）。
 

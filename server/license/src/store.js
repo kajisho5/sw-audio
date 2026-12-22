@@ -28,8 +28,13 @@ export class D1Store {
     const r = await this.db.prepare('SELECT machine, created_at FROM activations WHERE license_id = ? ORDER BY created_at').bind(licenseId).all();
     return r.results ?? [];
   }
-  async addActivation(licenseId, machine) {
-    await this.db.prepare('INSERT OR IGNORE INTO activations (license_id, machine, created_at) VALUES (?, ?, ?)').bind(licenseId, machine, new Date().toISOString()).run();
+  // takes a place for the computer; false when all are taken (a computer that already has one keeps it). Counting and inserting are one
+  // statement: two computers activated at the same moment cannot both take the last place
+  async addActivation(licenseId, machine, max) {
+    const r = await this.db.prepare('INSERT OR IGNORE INTO activations (license_id, machine, created_at) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM activations WHERE license_id = ?1) < ?4')
+      .bind(licenseId, machine, new Date().toISOString(), max).run();
+    if ((r.meta?.changes ?? 0) > 0) return true;
+    return (await this.db.prepare('SELECT 1 AS x FROM activations WHERE license_id = ? AND machine = ?').bind(licenseId, machine).first()) !== null;
   }
   async removeActivation(licenseId, machine) {
     const r = await this.db.prepare('DELETE FROM activations WHERE license_id = ? AND machine = ?').bind(licenseId, machine).run();
@@ -53,8 +58,12 @@ export class MemoryStore {
   async markRefunded(pi) { for (const l of this.licenses) if (l.payment_intent === pi) l.refunded = 1; }
   async activations(id) { return (await this.activationList(id)).map((a) => a.machine); }
   async activationList(id) { return this.acts.filter((a) => a.license_id === id).map((a) => ({ machine: a.machine, created_at: a.created_at })); }
-  async addActivation(id, m) {
-    if (!this.acts.some((a) => a.license_id === id && a.machine === m)) this.acts.push({ license_id: id, machine: m, created_at: new Date(Date.UTC(2026, 9, 1) + this.clock++ * 1000).toISOString() });
+  async addActivation(id, m, max) {
+    const mine = this.acts.filter((a) => a.license_id === id);
+    if (mine.some((a) => a.machine === m)) return true;
+    if (mine.length >= max) return false;
+    this.acts.push({ license_id: id, machine: m, created_at: new Date(Date.UTC(2026, 9, 1) + this.clock++ * 1000).toISOString() });
+    return true;
   }
   async removeActivation(id, m) { const n = this.acts.length; this.acts = this.acts.filter((a) => !(a.license_id === id && a.machine === m)); return this.acts.length < n; }
   async deactivationsSince(id, iso) { return this.deacts.filter((d) => d.license_id === id && d.created_at >= iso).length; }
