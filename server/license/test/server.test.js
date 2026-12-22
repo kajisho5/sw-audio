@@ -94,6 +94,8 @@ test('activation: a licence file bound to the computer, signed so the plug-in ac
   const key = await licenseKeyFor(s.env.LICENSE_KEY_SECRET, 'cs_test_buyer00001');
   const r = await activate(s, key.toLowerCase().replace(/-/g, ' '), MACHINE('a'));   // typed loosely
   assert.equal(r.status, 200);
+  assert.deepEqual(Object.keys(r.body).sort(), ['active', 'license', 'max']);
+  assert.deepEqual([r.body.active, r.body.max], [1, 3]);
   const text = r.body.license;
   assert.match(text, /^SW-LICENSE 1\nkey=1\nproduct=in07\nlicense=L-\d{8}-[0-9a-f]{8}\nmachine=a{64}\nissued=\d{4}-\d{2}-\d{2}\nmajor=1\nsig=[A-Za-z0-9+/]{86}==\n$/);
   // the signature with the public key, as the plug-in checks it
@@ -116,6 +118,7 @@ test('activation: a licence file bound to the computer, signed so the plug-in ac
   const full = await activate(s, key, MACHINE('d'));
   assert.equal(full.status, 409);
   assert.equal(full.body.code, 'max');
+  assert.deepEqual([full.body.active, full.body.max], [3, 3]);
   assert.match(full.body.error, /\/manage/);
   const d = await handle(post('/api/deactivate', JSON.stringify({ key, machine: MACHINE('b') })), s.env, s.deps);
   assert.deepEqual(await d.json(), { removed: true, remaining: 2 });

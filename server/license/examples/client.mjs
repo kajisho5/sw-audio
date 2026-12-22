@@ -32,7 +32,7 @@ export async function checkLicense(text, { product, major, machine, publicKeys }
   return { status: 'valid', license };
 }
 
-// 有効化。成功したら { license: ライセンスファイルの中身 }、失敗したら { code }（INTEGRATION.md の表）。
+// 有効化。成功したら { license: ライセンスファイルの中身, active, max }、失敗したら { code, active?, max? }（INTEGRATION.md の表）。
 // 受け取った中身は checkLicense で確かめてから保存する
 export async function activate(server, { key, machine, product }, fetcher = fetch) {
   let r;
@@ -42,6 +42,6 @@ export async function activate(server, { key, machine, product }, fetcher = fetc
     }));
   } catch { return { code: 'offline' }; }
   const j = await r.json().catch(() => ({}));
-  if (r.ok && typeof j.license === 'string') return { license: j.license };
-  return { code: j.code ?? 'server' };
+  if (r.ok && typeof j.license === 'string') return { license: j.license, active: j.active, max: j.max };
+  return j.code === 'max' ? { code: j.code, active: j.active, max: j.max } : { code: j.code ?? 'server' };
 }
