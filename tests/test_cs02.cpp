@@ -79,3 +79,11 @@ TEST_CASE("CS02 Link") {
     auto run2 = [](double link) { auto p = make({{Thresh, 0}, {Ratio, 8}, {Link, link}}); std::vector<float> r; const auto rin = sine(-40, 440, 48000); run(p, sine(-6, 1000, 48000), &r, &rin); return rmsDb(r, 24000, 48000); };
     CHECK(run2(1) < run2(0) - 6.0);
 }
+TEST_CASE("CS02 the gain reduction for the screen is what the compressor does, on either route") {
+    for (double route : {0.0, 1.0}) {
+        auto p = make({{Ratio, 4}, {Thresh, 0}, {Route, route}}); CHECK(p.gainReductionDb() == doctest::Approx(0.0));
+        const auto y = run(p, sine(-6.0, 1000, 48000)); const double out = rmsDb(y, 38400, 48000);
+        CHECK(p.gainReductionDb() < -3.0); CHECK(p.gainReductionDb() == doctest::Approx(out + 6.0).epsilon(0.08));
+        run(p, std::vector<float>(static_cast<size_t>(eqt::kFs) * 6, 0.0f)); CHECK(p.gainReductionDb() > -0.1);   // released
+    }
+}
