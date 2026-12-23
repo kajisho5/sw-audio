@@ -135,7 +135,7 @@ SEVENTHWELL の SW AUDIO のプラグイン実装。仕様は「SW AUDIO 仕様�
 | SW MS04 Clipper | 直線位相 FIR で 4x/8x/16x、硬いクリップからテープ風まで連続で変わる Knee、Gain match、Listen（削った成分だけを試聴） | 遅延は全倍率で 48 サンプル（仕様書の見積もり 20〜40 より長い） |
 | SW MS05 Leveler | 自動フェーダー。K 特性の短時間ラウドネス（Source：Vocal 150 Hz〜5 kHz／Mix 全帯域／Bass 250 Hz 以下の長い窓）を Target へ寄せる Ride（±Range、Speed 3 秒／1 秒／0.3 秒）。Gate 以下では動かない。Write automation On の間は Ride をプラグインが自分で動かし、ホストに操作（ジェスチャー開始・値・終了）として通知する。Off では Ride パラメータ（ホストのオートメーション）がそのままゲイン | Ride を書き出す仕組みを共通のプラグイン層（CLAP）に追加。VST3／AU への伝わり方と DAW ごとの記録の挙動は、主要 DAW での確認が必要（下の「MS05 の設計」） |
 | SW MS06 Master Chain | マスタリング用のチェーン。EQ（Tilt ±6 dB・80 Hz／12 kHz のシェルフ・Bell 200 Hz〜8 kHz）・Comp・Saturate・Width（Mono below）・Limit を、並び順 120 通りの 1 つ（オートメーション不可、設定と一緒に保存）で並べて使う。各段に On。Gain match（既定 On）は、各段の出力をチェーン入力のラウドネスに合わせる | Comp 以外の項目は仕様書の案。Reference A/B は監視用のスイッチだけで、参照曲の読み込みと整列は UT03・画面と一緒（下の「MS06 の設計」） |
-| SW MS07 Dither | TPDF ディザー＋再量子化、ノイズシェーピング 4種、Auto blank（完全な無音は完全な無音で出す） | シェーピングは (1 − z⁻¹)ⁿ（n＝1〜4、常に安定）。量子化後に音量を変えないよう Auto gain は持たない |
+| SW MS07 Dither | TPDF ディザー＋再量子化、ノイズシェーピング 4種、Auto blank（完全な無音は完全な無音で出す） | シェーピングは (1 − z⁻¹)ⁿ（n＝1〜4）。帰還に戻す誤差は、丸めとディザーの分（1.5 段）までに限る（設計値。0 dBFS を超えた分は切り詰めるだけで、整形しない。下の「MS07 が 0 dBFS を超える音で壊れたままになる不具合の修正」）。量子化後に音量を変えないよう Auto gain は持たない |
 | SW LV01 Voice | LIVE 用の声の 1 ノブ。Use（Narration／Stream／Meeting／Singing）と Voice で Noise（多帯域エキスパンダー）・EQ・Comp・Limit（−1 dBFS）を同時に動かす。遅延 0 | 設計値は README「LV01 Voice の設計」。Limit は先読みなしのためサンプルピークのみ保証 |
 | SW LV02 Feedback | LIVE 用のハウリング抑制。FFT 検出（持続と倍音関係）、12 枠のベルフィルタ（FIXED／LIVE）、Ring out、Release で戻る。遅延 0 | 設計は README「LV02 Feedback・LV03 Channel の設計」。操作ボタンの画面は未実装 |
 | SW LV03 Channel | LIVE 用のチャンネルストリップ。Trim・HPF・Gate・EQ 3 バンド・Feedback guard・Comp・De-ess・Out、Mic の種類で全体を書き込む。遅延 0 | Copy／Paste は画面と一緒に作る。設計は README「LV02 Feedback・LV03 Channel の設計」 |
@@ -1227,6 +1227,21 @@ Barlow Condensed（400・500・600・700）、Michroma（400）、Space Mono（4
 ### GT03 の Input つまみの不具合の修正
 
 GT03 は `kInParam` に **Input（±24 dB のゲイン）を指定していた**。共通の枠の「In」はパネルの電源スイッチ（`sw::Shell::setIn`、Off で 10 ms のクロスフェードのあと入力そのまま）で、ゲインではない。そのため **GT03 のプラグインは、Input が 0 dB（既定）のとき In が Off 扱いになり、ボード全体が素通しになっていた**（Input を +0.5 dB より上げると効きだす）。単体テストはコア単体で動かしていたので検出されず、validator は音を見ないので通っていた。修正：`kInParam = -1` にして、Input はコア自身がボードの前で掛けるゲイン（ブロック内でなめらかに変化、0 dB は素通しのビット一致、Bypass all では掛けない。テストあり）に。Output は従来どおり共通の枠。GT03 も共通の Bypass パラメータを持つ。**他に同じ指定をしている製品は無い**（`kInParam` を使っているのは EQ05 の In パラメータだけ）。
+
+### MS07 が 0 dBFS を超える音で壊れたままになる不具合の修正
+
+ノイズシェーピングの帰還に、**0 dBFS で切り詰めた分の誤差まで戻していた**。切り詰めている間、この帰還は積分器を n 個重ねたものと同じになり、n が 2 以上（Mid・Strong・Ultra）では増え続けて戻らない。そのため一度超えると（下の表の大きさから）、そのあとの音が小さくなっても、**最大の大きさに張り付いたまま戻らなかった**：Strong・Ultra は曲の代わりに直流が出て、Mid は最大まで振り切れた四角い波になる。単体テストは 0 dBFS を超える音を入れていなかったので検出されなかった。
+
+直す前に、起きる大きさを測った（16 bit・48 kHz。440 Hz を −6 dBFS で鳴らし、途中だけ超えさせて、10 秒後もまだ壊れているか）：
+
+| Shape | 10 ms 超えた場合 | 1 サンプルだけ超えた場合 |
+| --- | --- | --- |
+| Off・Light | +20 dB まで起きない | +20 dB まで起きない |
+| Mid（既定） | +1.4 dB から | +20 dB まで起きない |
+| Strong | +0.2 dB から | +3.9 dB から |
+| Ultra | +0.1 dB から | +1.7 dB から |
+
+修正：帰還に戻す誤差を ±1.5 段（丸め 0.5 段＋ディザー 1 段。切り詰めがなければ、これを超えることはない）に限った。超えた分は切り詰めるだけになり、次のサンプルから入力どおりに戻る。直したあとは、上の条件のどれでも +20 dB まで起きない。**−0.1 dBFS までの音では、出力は直す前と 1 ビットも変わらない**（3 つのレート × Bits × Shape × Blank × Output 2 通り、3,686 万サンプルで比較）。`tests/test_ms07.cpp` に、Bits 3 通り × Shape 5 通り × 山の大きさ 4 通りで「入力との差が 1.5 × 2ⁿ 段以内」を足した。
 
 ### 共通の Bypass パラメータ（パネルの「In」トグルと電源ボタン）
 

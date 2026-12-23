@@ -1,5 +1,5 @@
 // SW MS07 Dither — TPDF dither + requantization with error-feedback noise shaping (spec: 仕様書 v1.0「MS07 Dither」)
-// Shapes: noise transfer (1 - z^-1)^N, N = 1..4 (Light..Ultra). FIR noise transfer -> unconditionally stable.
+// Shapes: noise transfer (1 - z^-1)^N, N = 1..4 (Light..Ultra). FIR noise transfer: stable, as the error that goes back is limited to rounding and dither (an over is clipped, not shaped).
 // EVO Auto blank: after 1024 samples of exact digital silence the output is exact silence; dither fades back in 2 ms.
 #pragma once
 #include "sw/bit_depth_probe.hpp"

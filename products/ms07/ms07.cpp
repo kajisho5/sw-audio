@@ -48,6 +48,8 @@ void Processor::process(float** chans, int numCh, int n) {
     const auto& h = kTaps[static_cast<size_t>(target_[Shape])];
     const bool autoBlank = target_[Blank] < 0.5;
     const double fadeStep = 1.0 / std::max(1.0, fs_ * 0.002);  // 2 ms
+    // What goes back into the shaper is rounding (0.5 step) and dither (1 step), never more. The error of an over that is clipped is not noise to shape: fed back, it kept Mid, Strong and Ultra on the rails for good
+    const double most = 1.5 / q;
     for (int i = 0; i < n; ++i) {
         const double g = gain_.next();
         if (probe_.listening()) probe_.add(chans[0][i], nch > 1 ? chans[1][i] : chans[0][i]);   // the input as it comes in (Truncation check)
@@ -66,7 +68,7 @@ void Processor::process(float** chans, int numCh, int n) {
             const double w = y - (h[0] * s.e[0] + h[1] * s.e[1] + h[2] * s.e[2] + h[3] * s.e[3]);
             double qv = std::round(w * q + s.ditherAmp * tpdf()) / q;
             qv = std::clamp(qv, -1.0, 1.0 - 1.0 / q);
-            s.e = {qv - w, s.e[0], s.e[1], s.e[2]};
+            s.e = {std::clamp(qv - w, -most, most), s.e[0], s.e[1], s.e[2]};
             chans[c][i] = static_cast<float>(qv);
         }
     }

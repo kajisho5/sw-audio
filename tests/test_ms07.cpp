@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "ms07/ms07.hpp"
+#include <algorithm>
 #include <cmath>
 #include <vector>
 using namespace sw;
@@ -60,4 +61,18 @@ TEST_CASE("Output gain is applied before quantization") {
     Processor p; p.setParam(Output, 6.0206); p.setParam(Bits, 24); p.prepare(kFs, 256);
     const auto y = run(p, std::vector<float>(1024, 0.25f));
     CHECK(y.back() == doctest::Approx(0.5).epsilon(1e-5));
+}
+// One sample is off by the rounding (0.5 step) and the dither (1 step), and the gains of (1 - z^-1)^N add up to 2^N: the output is never further than 1.5 x 2^N steps from what goes in.
+// An over is clipped, and nothing more: Mid, Strong and Ultra used to stay on the rails for good after 10 ms at +1.4, +0.2 and +0.1 dB (full-scale DC in place of the music)
+TEST_CASE("an over is clipped, and the output follows the input again at once") {
+    for (double bits : {16.0, 20.0, 24.0}) for (int shape = 0; shape <= 4; ++shape) for (double peak : {0.9999, 1.0, 1.02, 4.0}) {
+        CAPTURE(bits); CAPTURE(shape); CAPTURE(peak);
+        std::vector<float> x(48000, 0.0f);   // music, 10 ms of the peak, music, and silence from the half on
+        for (int i = 0; i < 24000; ++i) x[static_cast<size_t>(i)] = static_cast<float>((i >= 6000 && i < 6480 ? peak : 0.5) * std::sin(2 * kPi * 440.0 * i / kFs));
+        Processor p; p.setParam(Bits, bits); p.setParam(Shape, shape); p.setParam(Blank, 1); p.prepare(kFs, 256);
+        const auto y = run(p, x);
+        const double q = std::ldexp(1.0, static_cast<int>(bits) - 1);
+        double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::abs(y[i] - std::clamp(static_cast<double>(x[i]), -1.0, 1.0 - 1.0 / q)) * q);
+        CHECK(worst <= 1.5 * std::exp2(shape));
+    }
 }
